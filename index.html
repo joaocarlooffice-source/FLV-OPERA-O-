@@ -13,6 +13,11 @@ input,select,textarea{color:var(--ink);background:var(--card)}
 .top h1{font-size:18px;line-height:1.15;margin:3px 0 0;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .live{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--g2);background:var(--soft);color:var(--g);border-radius:20px;padding:0 12px;min-height:34px;font-size:11px;font-weight:800}
 .live i{width:9px;height:9px;border-radius:50%;background:#e04848;animation:pulse 1.2s infinite}@keyframes pulse{50%{opacity:.25}}
+.live.reconnecting{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn)}
+.voicebar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--soft);border-bottom:1px solid var(--line);font-size:12px;min-height:36px}
+.voicebar .voicedot{width:9px;height:9px;border-radius:50%;background:#22a06b;flex-shrink:0;animation:pulse 1.2s infinite}
+.voicebar.reconnecting .voicedot{background:var(--warn)}
+.voicebar .vlast{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .main{padding:14px 12px 92px}.row{display:flex;align-items:center;gap:8px}.between{justify-content:space-between}.grow{flex:1;min-width:0}.muted{color:var(--muted)}.tiny{font-size:11px}.small{font-size:12px}.bold{font-weight:750}.green{color:var(--g2)}
 .card,.panel{border:1px solid var(--line);border-radius:var(--r);background:var(--card);box-shadow:var(--shadow)}.panel{padding:16px}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
@@ -159,10 +164,10 @@ function defaultOrderUnit(p){let u=state.lastUnits?.order;if(u&&(u==='KG'||u==='
 
 // ---------- Utilidades de interface ----------
 function toast(msg,undo){let e=$('#toast');e.textContent='';let s=document.createElement('span');s.textContent=msg;e.append(s);if(undo){let b=document.createElement('button');b.type='button';b.className='toastbtn';b.textContent='Desfazer';b.onclick=()=>{e.classList.add('hide');undo()};e.append(b)}e.classList.remove('hide');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.add('hide'),undo?5500:2800)}
-function setPage(p){if(voiceActive&&!['stock','order'].includes(p))stopVoiceSession(false);page=p;query='';filter='all';listLimit=200;closeModal();render()}
+function setPage(p){page=p;query='';filter='all';listLimit=200;closeModal();render()}
 function headerTitle(){return {stock:'Contagem de Estoque',order:'Realizar Pedido',history:'Contagens · 00h',products:'Produtos',settings:'Configurações',invoice:'Conferência de NF-e'}[page]||'FLV Mobile'}
 function render(){ensureDay();let y=lastPage===page?window.scrollY:0;lastPage=page;document.body.classList.toggle('dark',!!state.settings.dark);
- $('#app').innerHTML=`<header class="top"><button class="iconbtn" onclick="openDrawer()" aria-label="Menu">${ico('menu')}</button><div class="heading"><div class="eyebrow">FLV · OPERAÇÃO</div><h1>${headerTitle()}</h1></div>${voiceActive?`<button class="live" onclick="toggleVoice()" aria-label="Parar escuta"><i></i>Ouvindo</button>`:''}${['stock','order'].includes(page)?`<button class="outline btnlabel" onclick="openInvoice()">${ico('fileText','sm')}<span>NF-e</span></button>`:''}</header><main class="main">${({stock:renderStock,order:renderOrder,history:renderHistory,products:renderProducts,settings:renderSettings,invoice:renderInvoice})[page]()}</main>${tabbar()}`;
+ $('#app').innerHTML=`<header class="top"><button class="iconbtn" onclick="openDrawer()" aria-label="Menu">${ico('menu')}</button><div class="heading"><div class="eyebrow">FLV · OPERAÇÃO</div><h1>${headerTitle()}</h1></div>${voiceActive?`<button class="live ${voiceStatus==='reconnecting'?'reconnecting':''}" onclick="toggleVoice()" aria-label="Parar escuta"><i></i><span>${voiceStatus==='reconnecting'?'Reconectando…':'Ouvindo'}</span></button>`:''}${['stock','order'].includes(page)?`<button class="outline btnlabel" onclick="openInvoice()">${ico('fileText','sm')}<span>NF-e</span></button>`:''}</header>${voiceActive?`<div class="voicebar ${voiceStatus==='reconnecting'?'reconnecting':''}" id="voicebar"><span class="voicedot"></span><span id="voiceStatusTxt">${voiceStatus==='reconnecting'?'Reconectando…':'Ouvindo'}</span><span class="vlast" id="voiceLastTxt">${voiceInterim?esc('“'+voiceInterim+'…”'):(voiceLast?esc('Último: “'+voiceLast+'”'):'')}</span></div>`:''}<main class="main">${({stock:renderStock,order:renderOrder,history:renderHistory,products:renderProducts,settings:renderSettings,invoice:renderInvoice})[page]()}</main>${tabbar()}`;
  if(y)window.scrollTo(0,y)}
 function tabbar(){return `<nav class="tabbar" aria-label="Navegação">${[['stock','package','Estoque'],['order','cart','Pedido'],['history','history','Contagens'],['products','book','Produtos']].map(([id,i,n])=>`<button class="tab ${page===id?'active':''}" onclick="setPage('${id}')">${ico(i)}<span>${n}</span></button>`).join('')}<button class="tab" onclick="openDrawer()">${ico('menu')}<span>Menu</span></button></nav>`}
 function searchBox(ph){return `<div class="search">${ico('search','sm')}<input id="searchInput" type="search" enterkeyhint="search" value="${esc(query)}" placeholder="${ph}" oninput="searchChange(this.value)" onfocus="this.select()" onkeydown="if(event.key==='Enter')searchEnter()" autocomplete="off">${page==='stock'||page==='order'?`<button class="mini" onclick="openScanner()" aria-label="Ler código de barras">${ico('scan','sm')}</button><button class="primary mini" onclick="toggleVoice()" aria-label="Comando de voz">${voiceActive?ico('stop','sm'):ico('mic','sm')}</button>`:''}</div>`}
@@ -318,7 +323,7 @@ function saveInvoiceMatches(){let n=0;invoiceRows.forEach((r,i)=>{if(invoiceMatc
 function exportInvoiceCSV(){let sum=invoiceSummary();download('flv-conferencia-nfe.csv',csv([['Descrição NF-e','Quantidade','Unidade','Peso identificado (kg)','Produto vinculado','Unidade do produto','Pedido','Recebido','Situação'],...invoiceRows.map((r,i)=>{let p=product(invoiceMatch[i]),g=p&&sum[p.id],w=invoiceWeight(r);return [r.name,r.qty,r.unit,w??'',p?.name||'',p?.unit||'',g?.expected??'',g&&!g.unknown?g.recv:'',g?groupStatus(g):'Pendente']}),...Object.values(sum).filter(g=>g.pending).map(g=>['(não veio na nota)','','','',g.p.name,g.p.unit,g.expected??'',0,'Pendente'])]),'text/csv')}
 
 // ---------- Voz: só registra comando completo (produto inequívoco + quantidade) ----------
-let voiceRestart=null,voiceStarting=false,voiceFailures=0,lastVoiceKey='',lastVoiceAt=0;
+let voiceRestart=null,voiceStarting=false,lastVoiceKey='',lastVoiceAt=0,voiceStatus='off',voiceInterim='',voiceLast='';
 const NU={um:1,uma:1,dois:2,duas:2,tres:3,quatro:4,cinco:5,seis:6,sete:7,oito:8,nove:9},NT={dez:10,onze:11,doze:12,treze:13,quatorze:14,catorze:14,quinze:15,dezesseis:16,dezessete:17,dezoito:18,dezenove:19},NX={vinte:20,trinta:30,quarenta:40,cinquenta:50,sessenta:60,setenta:70,oitenta:80,noventa:90},NALL={...NU,...NT,...NX,cem:100};
 const UW={quilo:'KG',quilos:'KG',kilo:'KG',kilos:'KG',kg:'KG',un:'UN',unidade:'UN',unidades:'UN',caixa:'CX',caixas:'CX',cx:'CX',saco:'SC',sacos:'SC',sc:'SC',fardo:'FD',fardos:'FD',fd:'FD',balde:'BD',baldes:'BD',bd:'BD'};
 const HESITATE=new Set(['E','EH','AH','DE','DO','DA','DOS','DAS','PARA','COM','MAIS','MENOS','TIPO','ACHO','ESPERA','ENTAO','ASSIM','TALVEZ','OU','UNS','UMAS','QUASE','UNS','AI','HM']);
@@ -333,21 +338,32 @@ function parseVoice(s){
  t.length=L-used;if(!t.length)return null;
  if(t.some(w=>HESITATE.has(w.toUpperCase())&&(w==='talvez'||w==='acho'||w==='espera'||w==='entao'||w==='assim'||w==='tipo'||w==='ou'))||HESITATE.has(t[t.length-1].toUpperCase()))return null;
  return {name:t.join(' '),qty,unit,raw:s}}
-function startVoiceRecognition(){if(!voiceActive||!voice||voiceStarting||document.hidden)return;voiceStarting=true;try{voice.start()}catch(e){voiceStarting=false;if(e.name!=='InvalidStateError')scheduleVoiceRestart()}}
-function scheduleVoiceRestart(){clearTimeout(voiceRestart);if(!voiceActive||document.hidden)return;voiceRestart=setTimeout(startVoiceRecognition,Math.min(600+voiceFailures*500,4000))}
-function stopVoiceSession(redraw=true){voiceActive=false;clearTimeout(voiceRestart);voiceStarting=false;try{voice?.abort()}catch(e){}if(redraw)render()}
+function startVoiceRecognition(){if(!voiceActive||!voice||voiceStarting||document.hidden)return;voiceStarting=true;try{voice.start()}catch(e){voiceStarting=false;if(e.name!=='InvalidStateError')scheduleVoiceRestart(250)}}
+// Reinício curto: ~250ms para silêncio (onend) e erros comuns; um pouco maior só para erro de rede.
+function scheduleVoiceRestart(delay){clearTimeout(voiceRestart);if(!voiceActive||document.hidden)return;voiceRestart=setTimeout(startVoiceRecognition,delay||250)}
+// Atualiza o indicador (cabeçalho + barra) sem remontar a tela, para não perder rolagem nem foco.
+function updateVoiceUI(){let bar=$('#voicebar'),txt=$('#voiceStatusTxt'),last=$('#voiceLastTxt'),btn=document.querySelector('.live');
+ if(bar){bar.classList.toggle('reconnecting',voiceStatus==='reconnecting');if(txt)txt.textContent=voiceStatus==='reconnecting'?'Reconectando…':'Ouvindo';if(last)last.textContent=voiceInterim?'\u201C'+voiceInterim+'\u2026\u201D':(voiceLast?'Último: \u201C'+voiceLast+'\u201D':'')}
+ if(btn){btn.classList.toggle('reconnecting',voiceStatus==='reconnecting');let s=btn.querySelector('span');if(s)s.textContent=voiceStatus==='reconnecting'?'Reconectando…':'Ouvindo'}}
+// O Chrome pode encerrar a sessão com uma frase parcial que nunca virou "final".
+// Se ela já é um comando completo, lança antes de reiniciar para não perder a fala.
+function flushVoiceInterim(){let phrase=voiceInterim;voiceInterim='';if(!phrase||modal)return;let cmd=parseVoice(phrase);if(!cmd)return;let key=norm(phrase),now=Date.now();if(key===lastVoiceKey&&now-lastVoiceAt<2800)return;lastVoiceKey=key;lastVoiceAt=now;handleVoice(phrase)}
+function stopVoiceSession(redraw=true){voiceActive=false;voiceStatus='off';voiceInterim='';clearTimeout(voiceRestart);voiceStarting=false;try{voice?.abort()}catch(e){}if(redraw)render()}
 function toggleVoice(){
  if(voiceActive){stopVoiceSession();toast('Escuta encerrada');return}
  if(!window.isSecureContext){toast('Microfone: abra o aplicativo por HTTPS (ou localhost) e autorize a permissão do navegador.');return}
  let SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){toast('Reconhecimento de voz indisponível neste navegador. Use o Chrome para Android.');return}
- voice=new SR();voice.lang='pt-BR';voice.continuous=true;voice.interimResults=false;voice.maxAlternatives=1;voiceFailures=0;
- voice.onstart=()=>{voiceStarting=false};
- voice.onresult=e=>{if(!voiceActive)return;for(let i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;let phrase=e.results[i][0].transcript.trim();if(!phrase)continue;voiceFailures=0;let key=norm(phrase),now=Date.now();if(key===lastVoiceKey&&now-lastVoiceAt<2800)continue;lastVoiceKey=key;lastVoiceAt=now;if(modal)continue;handleVoice(phrase)}};
+ voice=new SR();voice.lang='pt-BR';voice.continuous=true;voice.interimResults=true;voice.maxAlternatives=1;voiceInterim='';voiceLast='';
+ voice.onstart=()=>{voiceStarting=false;voiceStatus='listening';updateVoiceUI()};
+ voice.onresult=e=>{if(!voiceActive)return;for(let i=e.resultIndex;i<e.results.length;i++){let res=e.results[i],phrase=res[0].transcript.trim();if(!phrase)continue;
+  if(!res.isFinal){voiceInterim=phrase;updateVoiceUI();continue}
+  voiceInterim='';voiceLast=phrase;updateVoiceUI();
+  let key=norm(phrase),now=Date.now();if(key===lastVoiceKey&&now-lastVoiceAt<2800)continue;lastVoiceKey=key;lastVoiceAt=now;if(modal)continue;handleVoice(phrase)}};
  voice.onerror=e=>{voiceStarting=false;
   if(['not-allowed','service-not-allowed','audio-capture'].includes(e.error)){stopVoiceSession();showModal('Microfone bloqueado',`<div class="notice">Não foi possível usar o microfone (<b>${esc(e.error)}</b>). Abra o aplicativo por HTTPS, permita o microfone nas configurações do Chrome/Android e verifique se o serviço de voz está disponível (pode exigir internet).</div><button class="primary full" style="margin-top:12px" onclick="closeModal()">Entendi</button>`)}
-  else if(e.error!=='no-speech'&&e.error!=='aborted'){voiceFailures++;if(voiceFailures>=4){stopVoiceSession();toast('Voz interrompida após falhas repetidas ('+e.error+'). Toque no microfone para tentar de novo.')}}};
- voice.onend=()=>{voiceStarting=false;if(voiceActive)scheduleVoiceRestart()};
- voiceActive=true;startVoiceRecognition();render();toast('Escuta contínua ativada · toque no microfone para parar')}
+  else{voiceStatus='reconnecting';updateVoiceUI();scheduleVoiceRestart(e.error==='network'?800:250)}};
+ voice.onend=()=>{voiceStarting=false;if(!voiceActive)return;flushVoiceInterim();voiceStatus='reconnecting';updateVoiceUI();scheduleVoiceRestart(250)};
+ voiceActive=true;voiceStatus='listening';startVoiceRecognition();render();toast('Escuta contínua ativada · toque no microfone para parar')}
 function handleVoice(s){if(!['stock','order'].includes(page))return;let cmd=parseVoice(s);if(!cmd)return;let f=resolveVoiceProduct(cmd.name);if(!f.product){if(f.alternatives.length>1)toast('Ambíguo: '+f.alternatives.slice(0,3).map(p=>p.name).join(' / ')+'. Diga o nome completo.');return}commitVoice(f.product,cmd)}
 function commitVoice(p,cmd){
  if(page==='order'){let u=cmd.unit||defaultOrderUnit(p),cur=state.orders[p.id],prev=cur?{...cur}:null;
