@@ -1,4 +1,4 @@
-FLV OPERAÇÃO v4.0
+FLV OPERAÇÃO v4.1
 
 USO RÁPIDO
 1) Abra index.html no Chrome para testar (funciona offline, mas microfone, câmera e instalação exigem HTTPS).
