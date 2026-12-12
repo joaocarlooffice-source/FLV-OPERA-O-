@@ -316,13 +316,13 @@ function resetAll(){if(prompt('Para apagar todos os dados, digite APAGAR:')!=='A
 function voiceMatchesSection(){let es=Object.entries(state.matches);if(!es.length)return `<div class="sectionlabel">APRENDIZADO DE VOZ</div><div class="empty"><strong>Nada aprendido ainda</strong>Quando a voz ficar na dúvida e você escolher o produto certo, o jeito que você falou fica salvo aqui.</div>`;
  return `<div class="sectionlabel">APRENDIZADO DE VOZ · ${es.length}</div><div class="productlist">${es.map(([k,id])=>{let pr=product(id);return `<div class="productrow"><div class="info"><div class="name">\u201C${esc(k)}\u201D</div><div class="sub">\u2192 ${esc(pr?pr.name:'(produto removido)')}</div></div><button class="mini danger" aria-label="Esquecer" onclick="forgetVoiceMatch('${esc(k)}')">${ico('trash','sm')}</button></div>`}).join('')}</div><p class="tiny muted" style="margin-top:8px">O jeito que você falou fica salvo e vale também para a conferência de NF-e. Toque na lixeira para o app esquecer.</p>`}
 function forgetVoiceMatch(k){let id=state.matches[k];delete state.matches[k];let pr=product(id);if(pr&&pr.aliases)pr.aliases=pr.aliases.filter(a=>norm(a)!==k);persist();render();toast('Associação esquecida')}
-function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.4.1. Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
+function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.5. Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
 
 // ---------- Modais e menu ----------
 function showModal(title,body,extra=''){modal=title;$('#portal').innerHTML=`<div class="overlay" onclick="closeModal()"><div class="modal ${extra}" onclick="event.stopPropagation()" role="dialog"><div class="row between modalheader"><div><div class="eyebrow">FLV · OPERAÇÃO</div><h2>${title}</h2></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${body}</div></div>`}
 function closeModal(){stopCamera();$('#portal').innerHTML='';modal='';selected=null;activeInvoice=null;pendingVoiceCmd=null;if(typeof drainVoiceQueue==='function')setTimeout(drainVoiceQueue,80)}
 function openDrawer(){let names=[['stock','box','Contagem de Estoque','Contar câmara, gôndola e depósito'],['order','cart','Realizar Pedido','Montar o pedido do dia'],['history','history','Contagens','Histórico e fechamentos 00h'],['products','book','Produtos','Dicionário e capacidades'],['invoice','fileText','Conferência NF-e','Ler XML e comparar pedido'],['settings','settings','Configurações','Backup e aparência']];
- $('#portal').innerHTML=`<div class="drawerbg" onclick="closeModal()"><nav class="drawer" onclick="event.stopPropagation()"><div class="row between" style="margin-bottom:18px"><div class="row"><div class="tile" style="background:var(--btn);color:#fff">${ico('box')}</div><div><strong>FLV Mobile</strong><div class="eyebrow">HORTIFRÚTI</div></div></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${names.map(([id,i,n,d])=>`<button class="navitem ${page===id?'active':''}" onclick="setPage('${id}')"><span class="navico">${ico(i)}</span><span><b>${n}</b><small>${d}</small></span></button>`).join('')}<div style="flex:1"></div><button class="outline full btnlabel" style="margin-top:14px" onclick="state.settings.dark=!state.settings.dark;persist();render();openDrawer()">${state.settings.dark?ico('sun','sm'):ico('moon','sm')}<span>Modo ${state.settings.dark?'Claro':'Escuro'}</span></button><div class="tiny muted" style="text-align:center;margin-top:14px">Dados salvos no aparelho · v4.4.1</div></nav></div>`}
+ $('#portal').innerHTML=`<div class="drawerbg" onclick="closeModal()"><nav class="drawer" onclick="event.stopPropagation()"><div class="row between" style="margin-bottom:18px"><div class="row"><div class="tile" style="background:var(--btn);color:#fff">${ico('box')}</div><div><strong>FLV Mobile</strong><div class="eyebrow">HORTIFRÚTI</div></div></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${names.map(([id,i,n,d])=>`<button class="navitem ${page===id?'active':''}" onclick="setPage('${id}')"><span class="navico">${ico(i)}</span><span><b>${n}</b><small>${d}</small></span></button>`).join('')}<div style="flex:1"></div><button class="outline full btnlabel" style="margin-top:14px" onclick="state.settings.dark=!state.settings.dark;persist();render();openDrawer()">${state.settings.dark?ico('sun','sm'):ico('moon','sm')}<span>Modo ${state.settings.dark?'Claro':'Escuro'}</span></button><div class="tiny muted" style="text-align:center;margin-top:14px">Dados salvos no aparelho · v4.5</div></nav></div>`}
 
 // ---------- Espelhos (estoque e pedido) ----------
 function mirrorRows(kind,history=null){let r;if(history)r=history.entries.map(e=>({p:e.product,q:e.qty,u:e.product.unit}));else if(kind==='stock')r=Object.entries(state.stock).filter(([id,q])=>num(q)>0&&product(id)).map(([id,q])=>({p:product(id),q,u:product(id).unit}));else r=Object.entries(state.orders).filter(([id,o])=>num(o.qty)>0&&product(id)).map(([id,o])=>({p:product(id),q:o.qty,u:o.unit}));return r.filter(x=>x.p&&x.p.name).sort((a,b)=>COLL.compare(a.p.name,b.p.name))}
@@ -619,8 +619,8 @@ async function startGeminiVoice(){
   if(rms>threshold){geminiSpeechMs+=dt;geminiSilenceMs=0}
   else{
    geminiSilenceMs+=dt;
-   // Pausa de ~0,9s fecha a frase e manda para o Gemini; segue ouvindo a próxima
-   if(geminiSilenceMs>=900){voiceInterim='';geminiFlushSegment();updateVoiceUI();return}
+   // Pausa de ~0,65s fecha a frase e manda para o Gemini; segue ouvindo a próxima
+   if(geminiSilenceMs>=650){voiceInterim='';geminiFlushSegment();updateVoiceUI();return}
   }
   let segMs=geminiSeg.reduce((s,c)=>s+c.length,0)/geminiCtx.sampleRate*1000;
   if(segMs>20000)geminiFlushSegment();
@@ -711,14 +711,16 @@ function parseVoiceAll(s){
   // Produto antes da quantidade: cada produto é o texto até a próxima quantidade
   anchors.forEach((a,k)=>{
    let name=k===0?before:cleanVoiceName(t.slice(anchors[k-1].end,a.start));
-   if(name&&a.qty>0)cmds.push({name,qty:a.qty,unit:a.unit,raw:s});
+   // Nome antes da quantidade: viu a unidade, o comando fechou ali
+   if(name&&a.qty>0)cmds.push({name,qty:a.qty,unit:a.unit,raw:s,closed:!!a.unit,consumeEnd:a.end});
   });
  }else{
   // Quantidade antes do produto: produto é o texto depois da unidade
   anchors.forEach((a,k)=>{
    let segEnd=k+1<anchors.length?anchors[k+1].start:t.length;
    let name=cleanVoiceName(t.slice(a.end,segEnd));
-   if(name&&a.qty>0)cmds.push({name,qty:a.qty,unit:a.unit,raw:s});
+   // Quantidade antes do nome: só fecha quando a próxima quantidade começa
+   if(name&&a.qty>0)cmds.push({name,qty:a.qty,unit:a.unit,raw:s,closed:!!a.unit&&k<anchors.length-1,consumeEnd:segEnd});
   });
  }
  return cmds.filter(c=>c.name.length>=2);
@@ -783,6 +785,35 @@ function bestVoiceTranscript(alts){
  }
  return best||alts[0]||'';
 }
+
+// Lançamento instantâneo: assim que a transcrição parcial mostra
+// nome + quantidade + unidade, corta ali e lança, sem esperar a pausa
+// nem o fim da fala. O trecho já lançado é marcado como consumido para
+// não lançar de novo quando a frase final chegar.
+let voiceConsumedWords=0,voiceConsumedNorm='',voiceInterimIndex=-1,voiceInstantDone=[];
+function resetVoiceInstant(){voiceConsumedWords=0;voiceConsumedNorm='';voiceInstantDone=[]}
+function tryInstantVoice(transcript){
+ if(modal)return;
+ let words=norm(transcript).toLowerCase().split(' ').filter(Boolean);
+ if(voiceConsumedWords&&words.slice(0,voiceConsumedWords).join(' ')!==voiceConsumedNorm)return;
+ let base=voiceConsumedWords,tail=words.slice(base).join(' ');
+ if(!tail)return;
+ let cmds=parseVoiceAll(tail);
+ for(let i=0;i<cmds.length;i++){
+  let cmd={...cmds[i],page};
+  if(!cmd.closed)break;
+  // Só corta na hora se o produto é certeza; dúvida espera a frase fechar
+  // e abre as sugestões, sem interromper a fala no meio.
+  if(!resolveVoiceCmd(cmd).product)break;
+  let r=processVoiceCmd(cmd);
+  voiceConsumedWords=base+cmd.consumeEnd;
+  voiceConsumedNorm=words.slice(0,voiceConsumedWords).join(' ');
+  voiceInstantDone.push(norm(cmd.name)+'|'+cmd.qty+'|'+(cmd.unit||''));
+  voiceInterim=words.slice(voiceConsumedWords).join(' ');
+  if(r==='modal'){voiceQueue.push(...cmds.slice(i+1).filter(c=>c.closed).map(c=>({...c,page})));break}
+ }
+ updateVoiceUI();
+}
 function startVoiceRecognition(){if(!voiceActive||!voice||voiceStarting||document.hidden)return;voiceStarting=true;try{voice.start()}catch(e){voiceStarting=false;if(e.name!=='InvalidStateError')scheduleVoiceRestart(250)}}
 // Reinício curto: ~250ms para silêncio (onend) e erros comuns; um pouco maior só para erro de rede.
 function scheduleVoiceRestart(delay){clearTimeout(voiceRestart);if(!voiceActive||document.hidden)return;voiceRestart=setTimeout(startVoiceRecognition,delay||250)}
@@ -793,7 +824,7 @@ function updateVoiceUI(){let bar=$('#voicebar'),txt=$('#voiceStatusTxt'),last=$(
 // O Chrome pode encerrar a sessão com uma frase parcial que nunca virou "final".
 // Se ela já é um comando completo, lança antes de reiniciar para não perder a fala.
 function flushVoiceInterim(){let phrase=voiceInterim;voiceInterim='';if(!phrase||!parseVoiceAll(phrase).length)return;let key=norm(phrase),now=Date.now();if(key===lastVoiceKey&&now-lastVoiceAt<1000)return;lastVoiceKey=key;lastVoiceAt=now;handleVoice(phrase)}
-function stopVoiceSession(redraw=true){stopGeminiVoice();voiceActive=false;voiceStatus='off';voiceInterim='';clearTimeout(voiceRestart);voiceStarting=false;try{voice?.abort()}catch(e){}if(redraw)render()}
+function stopVoiceSession(redraw=true){stopGeminiVoice();resetVoiceInstant();voiceInterimIndex=-1;voiceActive=false;voiceStatus='off';voiceInterim='';clearTimeout(voiceRestart);voiceStarting=false;try{voice?.abort()}catch(e){}if(redraw)render()}
 function toggleVoice(){
  if(voiceActive){stopVoiceSession();toast('Escuta encerrada');return}
  if(voiceEngine()==='gemini'){ensureAudio();startGeminiVoice();return}
@@ -801,11 +832,18 @@ function toggleVoice(){
  let SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){toast('Reconhecimento de voz indisponível neste navegador. Use o Chrome para Android.');return}
  ensureAudio();voice=new SR();voice.lang='pt-BR';voice.continuous=true;voice.interimResults=true;voice.maxAlternatives=5;voiceInterim='';voiceLast='';
  voice.onstart=()=>{voiceStarting=false;voiceStatus='listening';updateVoiceUI()};
- voice.onresult=e=>{if(!voiceActive)return;for(let i=e.resultIndex;i<e.results.length;i++){let res=e.results[i];if(!res.isFinal){voiceInterim=res[0].transcript.trim();updateVoiceUI();continue}
+ voice.onresult=e=>{if(!voiceActive)return;for(let i=e.resultIndex;i<e.results.length;i++){let res=e.results[i];
+  if(!res.isFinal){if(i!==voiceInterimIndex){voiceInterimIndex=i;resetVoiceInstant()}
+   voiceInterim=res[0].transcript.trim();updateVoiceUI();tryInstantVoice(res[0].transcript);continue}
   let alts=[];for(let j=0;j<res.length;j++){let t=res[j].transcript.trim();if(t&&!alts.includes(t))alts.push(t)}
-  let phrase=bestVoiceTranscript(alts);if(!phrase)continue;
+  let phrase=bestVoiceTranscript(alts);if(!phrase){resetVoiceInstant();continue}
   voiceInterim='';voiceLast=phrase;updateVoiceUI();
-  let key=norm(phrase),now=Date.now();if(key===lastVoiceKey&&now-lastVoiceAt<1000)continue;lastVoiceKey=key;lastVoiceAt=now;handleVoice(phrase)}};
+  // Tira da frase final o que já foi lançado no corte instantâneo
+  let done=[...voiceInstantDone];resetVoiceInstant();voiceInterimIndex=-1;
+  let cmds=parseVoiceAll(phrase).filter(c=>{let k=norm(c.name)+'|'+c.qty+'|'+(c.unit||'');let ix=done.indexOf(k);if(ix>=0){done.splice(ix,1);return false}return true});
+  if(!cmds.length&&done.length===voiceInstantDone.length&&parseVoiceAll(phrase).length)continue;
+  let key=norm(phrase),now=Date.now();if(key===lastVoiceKey&&now-lastVoiceAt<1000)continue;lastVoiceKey=key;lastVoiceAt=now;
+  if(cmds.length)handleVoiceCmds(cmds.map(c=>({...c,page})),phrase);else handleVoice(phrase)}};
  voice.onerror=e=>{voiceStarting=false;
   if(['not-allowed','service-not-allowed','audio-capture'].includes(e.error)){stopVoiceSession();showModal('Microfone bloqueado',`<div class="notice">Não foi possível usar o microfone (<b>${esc(e.error)}</b>). Abra o aplicativo por HTTPS, permita o microfone nas configurações do Chrome/Android e verifique se o serviço de voz está disponível (pode exigir internet).</div><button class="primary full" style="margin-top:12px" onclick="closeModal()">Entendi</button>`)}
   else{voiceStatus='reconnecting';updateVoiceUI();scheduleVoiceRestart(e.error==='network'?800:250)}};
@@ -847,6 +885,9 @@ function handleVoice(s){
   if(hasQtyOrUnit)showVoiceErrorBalloon(s);
   return;
  }
+ handleVoiceCmds(cmds,s);
+}
+function handleVoiceCmds(cmds,raw){
  for(let i=0;i<cmds.length;i++){
   if(modal){voiceQueue.push(...cmds.slice(i));break}
   if(processVoiceCmd(cmds[i])==='modal'){voiceQueue.push(...cmds.slice(i+1));break}
