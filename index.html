@@ -316,13 +316,13 @@ function resetAll(){if(prompt('Para apagar todos os dados, digite APAGAR:')!=='A
 function voiceMatchesSection(){let es=Object.entries(state.matches);if(!es.length)return `<div class="sectionlabel">APRENDIZADO DE VOZ</div><div class="empty"><strong>Nada aprendido ainda</strong>Quando a voz ficar na dúvida e você escolher o produto certo, o jeito que você falou fica salvo aqui.</div>`;
  return `<div class="sectionlabel">APRENDIZADO DE VOZ · ${es.length}</div><div class="productlist">${es.map(([k,id])=>{let pr=product(id);return `<div class="productrow"><div class="info"><div class="name">\u201C${esc(k)}\u201D</div><div class="sub">\u2192 ${esc(pr?pr.name:'(produto removido)')}</div></div><button class="mini danger" aria-label="Esquecer" onclick="forgetVoiceMatch('${esc(k)}')">${ico('trash','sm')}</button></div>`}).join('')}</div><p class="tiny muted" style="margin-top:8px">O jeito que você falou fica salvo e vale também para a conferência de NF-e. Toque na lixeira para o app esquecer.</p>`}
 function forgetVoiceMatch(k){let id=state.matches[k];delete state.matches[k];let pr=product(id);if(pr&&pr.aliases)pr.aliases=pr.aliases.filter(a=>norm(a)!==k);persist();render();toast('Associação esquecida')}
-function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.5. Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
+function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.5.1. Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
 
 // ---------- Modais e menu ----------
 function showModal(title,body,extra=''){modal=title;$('#portal').innerHTML=`<div class="overlay" onclick="closeModal()"><div class="modal ${extra}" onclick="event.stopPropagation()" role="dialog"><div class="row between modalheader"><div><div class="eyebrow">FLV · OPERAÇÃO</div><h2>${title}</h2></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${body}</div></div>`}
 function closeModal(){stopCamera();$('#portal').innerHTML='';modal='';selected=null;activeInvoice=null;pendingVoiceCmd=null;if(typeof drainVoiceQueue==='function')setTimeout(drainVoiceQueue,80)}
 function openDrawer(){let names=[['stock','box','Contagem de Estoque','Contar câmara, gôndola e depósito'],['order','cart','Realizar Pedido','Montar o pedido do dia'],['history','history','Contagens','Histórico e fechamentos 00h'],['products','book','Produtos','Dicionário e capacidades'],['invoice','fileText','Conferência NF-e','Ler XML e comparar pedido'],['settings','settings','Configurações','Backup e aparência']];
- $('#portal').innerHTML=`<div class="drawerbg" onclick="closeModal()"><nav class="drawer" onclick="event.stopPropagation()"><div class="row between" style="margin-bottom:18px"><div class="row"><div class="tile" style="background:var(--btn);color:#fff">${ico('box')}</div><div><strong>FLV Mobile</strong><div class="eyebrow">HORTIFRÚTI</div></div></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${names.map(([id,i,n,d])=>`<button class="navitem ${page===id?'active':''}" onclick="setPage('${id}')"><span class="navico">${ico(i)}</span><span><b>${n}</b><small>${d}</small></span></button>`).join('')}<div style="flex:1"></div><button class="outline full btnlabel" style="margin-top:14px" onclick="state.settings.dark=!state.settings.dark;persist();render();openDrawer()">${state.settings.dark?ico('sun','sm'):ico('moon','sm')}<span>Modo ${state.settings.dark?'Claro':'Escuro'}</span></button><div class="tiny muted" style="text-align:center;margin-top:14px">Dados salvos no aparelho · v4.5</div></nav></div>`}
+ $('#portal').innerHTML=`<div class="drawerbg" onclick="closeModal()"><nav class="drawer" onclick="event.stopPropagation()"><div class="row between" style="margin-bottom:18px"><div class="row"><div class="tile" style="background:var(--btn);color:#fff">${ico('box')}</div><div><strong>FLV Mobile</strong><div class="eyebrow">HORTIFRÚTI</div></div></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${names.map(([id,i,n,d])=>`<button class="navitem ${page===id?'active':''}" onclick="setPage('${id}')"><span class="navico">${ico(i)}</span><span><b>${n}</b><small>${d}</small></span></button>`).join('')}<div style="flex:1"></div><button class="outline full btnlabel" style="margin-top:14px" onclick="state.settings.dark=!state.settings.dark;persist();render();openDrawer()">${state.settings.dark?ico('sun','sm'):ico('moon','sm')}<span>Modo ${state.settings.dark?'Claro':'Escuro'}</span></button><div class="tiny muted" style="text-align:center;margin-top:14px">Dados salvos no aparelho · v4.5.1</div></nav></div>`}
 
 // ---------- Espelhos (estoque e pedido) ----------
 function mirrorRows(kind,history=null){let r;if(history)r=history.entries.map(e=>({p:e.product,q:e.qty,u:e.product.unit}));else if(kind==='stock')r=Object.entries(state.stock).filter(([id,q])=>num(q)>0&&product(id)).map(([id,q])=>({p:product(id),q,u:product(id).unit}));else r=Object.entries(state.orders).filter(([id,o])=>num(o.qty)>0&&product(id)).map(([id,o])=>({p:product(id),q:o.qty,u:o.unit}));return r.filter(x=>x.p&&x.p.name).sort((a,b)=>COLL.compare(a.p.name,b.p.name))}
@@ -490,8 +490,8 @@ let voiceRestart=null,voiceStarting=false,lastVoiceKey='',lastVoiceAt=0,voiceSta
 // ---------- Motor Gemini: grava a frase, manda o áudio e recebe os lançamentos ----------
 // A chave fica só neste aparelho (localStorage separado, fora do backup) e
 // nunca vai para o código. Cada frase falada é 1 pedido à API do Gemini.
-const GEMINI_MODEL='gemini-flash-latest';
-let geminiStream=null,geminiCtx=null,geminiNode=null,geminiSource=null,geminiQueue=Promise.resolve();
+function geminiModel(){return state.settings.geminiFast===false?'gemini-flash-latest':'gemini-flash-lite-latest'}
+let geminiStream=null,geminiCtx=null,geminiNode=null,geminiSource=null,geminiInFlight=0;
 let geminiSeg=null,geminiPre=[],geminiSilenceMs=0,geminiSpeechMs=0,geminiNoise=0.004,geminiLastBufAt=0;
 function geminiKey(){try{return localStorage.getItem('flv-gemini-api-key')||''}catch(e){return ''}}
 function voiceEngine(){return state.settings.voiceEngine==='gemini'?'gemini':'chrome'}
@@ -521,6 +521,9 @@ function voiceEngineSection(){
  return `<div class="sectionlabel">MOTOR DE VOZ DO MICROFONE</div><div class="panel">
  <div class="actions" style="grid-template-columns:1fr 1fr">${card('chrome','Google (Chrome)','Transcreve enquanto você fala, lançamento mais rápido. Precisa de internet.')}
  ${card('gemini','Gemini IA','Entende a frase inteira com seu catálogo de produtos. Demora ~1–3s por frase e precisa de internet e da chave abaixo.')}</div>
+ <div class="actions" style="grid-template-columns:1fr 1fr;margin-top:10px">
+ <button class="outline" style="padding:11px;${state.settings.geminiFast!==false?'border:2px solid var(--btn);background:var(--soft)':''}" onclick="state.settings.geminiFast=true;persist();render()"><strong>Gemini rápido</strong><div class="tiny muted">Flash-Lite, responde antes</div></button>
+ <button class="outline" style="padding:11px;${state.settings.geminiFast===false?'border:2px solid var(--btn);background:var(--soft)':''}" onclick="state.settings.geminiFast=false;persist();render()"><strong>Gemini preciso</strong><div class="tiny muted">Flash, entende melhor, demora mais</div></button></div>
  <div class="field" style="margin-top:13px"><label>Chave da API do Gemini ${hasKey?'· salva neste aparelho ✓':''}</label>
  <input id="geminiKey" type="password" autocomplete="off" placeholder="${hasKey?'•••••••••••• (cole outra para trocar)':'Cole a chave aqui'}"></div>
  <div class="actions"><button class="primary" onclick="saveGeminiKey()">Salvar chave</button><button class="outline" onclick="testGeminiKey()">Testar chave</button></div>
@@ -552,15 +555,13 @@ function blobToBase64(blob){return new Promise((res,rej)=>{let r=new FileReader(
 async function sendGeminiAudio(wav,pageAtSpeak){
  let key=geminiKey();if(!key)return;
  voiceInterim='Gemini entendendo…';updateVoiceUI();
- let catalog=state.products.slice(0,400).map(p=>p.name).join('; ');
- let prompt=`Você ouve um funcionário de hortifrúti no Brasil contando estoque ou fazendo pedido, falando rápido. Transcreva o áudio em português e extraia cada lançamento (produto + quantidade + unidade).
-Catálogo de produtos (use o nome EXATO desta lista quando for um deles): ${catalog}
-Unidades possíveis: KG, CX, UN, BD, FD, SC. Se a unidade não for falada, use null. Não invente quantidade nem produto: se não entender, lancamentos vazio.
-Responda SOMENTE JSON neste formato: {"transcricao":"o que foi falado","lancamentos":[{"produto":"NOME EXATO DO CATALOGO","quantidade":5,"unidade":"CX"}]}`;
+ let catalog=[...new Set(state.products.slice(0,300).map(p=>mainWords(p.name).join(' ')))].join('; ');
+ let prompt=`Hortifrúti no Brasil, fala rápida de contagem/pedido. Transcreva em português e extraia produto+quantidade+unidade de cada lançamento. Produtos possíveis: ${catalog}. Unidade: KG, CX, UN, BD, FD ou SC (null se não falada). Não invente: se não entender, lancamentos vazio. Responda só JSON: {"transcricao":"...","lancamentos":[{"produto":"NOME DA LISTA","quantidade":5,"unidade":"CX"}]}`;
+ let t0=performance.now();
  try{
-  let r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,{
+  let r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${geminiModel()}:generateContent`,{
    method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},
-   body:JSON.stringify({contents:[{parts:[{text:prompt},{inlineData:{mimeType:'audio/wav',data:await blobToBase64(wav)}}]}],generationConfig:{temperature:0,responseMimeType:'application/json'}})
+   body:JSON.stringify({contents:[{parts:[{text:prompt},{inlineData:{mimeType:'audio/wav',data:await blobToBase64(wav)}}]}],generationConfig:{temperature:0,responseMimeType:'application/json',maxOutputTokens:300}})
   });
   if(!r.ok){
    let msg=r.status===429?'Cota do Gemini acabou por agora. Troque para o motor Google ou espere.':(r.status===400||r.status===403)?'Gemini recusou a chave. Confira em Configurações.':'Gemini falhou ('+r.status+'). Tente de novo.';
@@ -570,7 +571,7 @@ Responda SOMENTE JSON neste formato: {"transcricao":"o que foi falado","lancamen
   let text=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
   let parsed;try{parsed=JSON.parse(text)}catch(e){parsed={transcricao:text,lancamentos:[]}}
   let transcript=(parsed.transcricao||'').trim();
-  voiceInterim='';if(transcript)voiceLast=transcript;updateVoiceUI();
+  voiceInterim='';if(transcript)voiceLast=transcript+' · Gemini '+((performance.now()-t0)/1000).toFixed(1).replace('.',',')+'s';updateVoiceUI();
   let items=Array.isArray(parsed.lancamentos)?parsed.lancamentos:[];
   if(!items.length){if(transcript)handleVoice(transcript);return}
   for(const item of items){
@@ -589,8 +590,9 @@ function geminiFlushSegment(){
  let chunks=geminiSeg,rate=geminiCtx?geminiCtx.sampleRate:48000,pageAtSpeak=page;
  geminiSeg=null;geminiSpeechMs=0;geminiSilenceMs=0;
  let wav=encodeWAV(chunks,rate);
- // Um pedido por vez, na ordem falada, mesmo continuando a ouvir
- geminiQueue=geminiQueue.then(()=>sendGeminiAudio(wav,pageAtSpeak));
+ // Pedidos em paralelo: se falar o próximo item enquanto o Gemini pensa,
+ // ele não espera na fila atrás do anterior.
+ geminiInFlight++;sendGeminiAudio(wav,pageAtSpeak).finally(()=>geminiInFlight--);
 }
 async function startGeminiVoice(){
  if(!geminiKey()){toast('Cole sua chave do Gemini em Configurações');setPage('settings');return}
@@ -598,6 +600,7 @@ async function startGeminiVoice(){
  try{
   geminiStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1}});
  }catch(e){soundError();showModal('Microfone bloqueado',`<div class="notice">Não foi possível usar o microfone. Permita o microfone para este site nas configurações do Chrome/Android.</div><button class="primary full" style="margin-top:12px" onclick="closeModal()">Entendi</button>`);return}
+ try{fetch('https://generativelanguage.googleapis.com/v1beta/models',{headers:{'x-goog-api-key':geminiKey()}}).catch(()=>{})}catch(e){}
  geminiCtx=new (window.AudioContext||window.webkitAudioContext)();
  geminiSource=geminiCtx.createMediaStreamSource(geminiStream);
  geminiNode=geminiCtx.createScriptProcessor(4096,1,1);
@@ -611,7 +614,7 @@ async function startGeminiVoice(){
   let threshold=Math.max(0.02,geminiNoise*3.2);
   if(!geminiSeg){
    geminiNoise=geminiNoise*0.95+rms*0.05;
-   geminiPre.push(copy);if(geminiPre.length>4)geminiPre.shift();
+   geminiPre.push(copy);if(geminiPre.length>2)geminiPre.shift();
    if(rms>threshold){geminiSeg=[...geminiPre];geminiPre=[];geminiSpeechMs=dt;geminiSilenceMs=0;voiceInterim='Gravando…';updateVoiceUI()}
    return;
   }
@@ -619,8 +622,8 @@ async function startGeminiVoice(){
   if(rms>threshold){geminiSpeechMs+=dt;geminiSilenceMs=0}
   else{
    geminiSilenceMs+=dt;
-   // Pausa de ~0,65s fecha a frase e manda para o Gemini; segue ouvindo a próxima
-   if(geminiSilenceMs>=650){voiceInterim='';geminiFlushSegment();updateVoiceUI();return}
+   // Pausa de ~0,45s fecha a frase e manda para o Gemini; segue ouvindo a próxima
+   if(geminiSilenceMs>=450){voiceInterim='';geminiFlushSegment();updateVoiceUI();return}
   }
   let segMs=geminiSeg.reduce((s,c)=>s+c.length,0)/geminiCtx.sampleRate*1000;
   if(segMs>20000)geminiFlushSegment();
