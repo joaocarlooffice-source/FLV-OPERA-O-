@@ -294,25 +294,110 @@ function getMirrorHistory(id){return id?state.history.find(h=>h.id===id)||null:n
 // cabeçalho + título da tabela + rodapé ocupam ~23mm dos 210mm, sobrando ~187mm;
 // cada linha de 1 linha de texto tem ~5,05mm (fonte 10px, line-height 1.2,
 // padding 3px em cima/embaixo) e cada linha extra de quebra soma ~3,2mm.
-// Caracteres por linha conforme a largura de cada coluna (código 13% ≈ 11,
-// estoque 19% ≈ 18, mercadoria ≈ 52 na contagem e ≈ 42 no pedido, que tem a
+// Caracteres por linha conforme a largura de cada coluna (código 15% ≈ 14,
+// estoque 17% ≈ 16, mercadoria ≈ 52 na contagem e ≈ 42 no pedido, que tem a
 // coluna PEDIDO a mais). Antes o estoque era contado com 12 caracteres, então
 // "1cx (20.0 kg)" virava 2 linhas na conta e a página quebrava na metade.
 function printPages(kind,hid){let rows=sheetData(kind,getMirrorHistory(hid)),pages=[],cur=[],h=0,BUDGET=185,nameChars=kind==='order'?42:52;
- for(const r of rows){let nl=Math.ceil(r.name.length/nameChars),sl=Math.ceil(String(r.stockText).length/18),cl=Math.ceil(String(r.code).length/11);let rh=5.05+3.2*(Math.max(1,nl,sl,cl)-1);if(cur.length&&h+rh>BUDGET){pages.push(cur);cur=[];h=0}cur.push(r);h+=rh}
+ for(const r of rows){let nl=Math.ceil(r.name.length/nameChars),sl=Math.ceil(String(r.stockText).length/16),cl=Math.ceil(String(r.code).length/14);let rh=5.05+3.2*(Math.max(1,nl,sl,cl)-1);if(cur.length&&h+rh>BUDGET){pages.push(cur);cur=[];h=0}cur.push(r);h+=rh}
  if(cur.length||!pages.length)pages.push(cur);return pages}
 // Impressão 2 em 1 (só imprimir; o PNG não muda): cada folha A4 deitada leva 2 páginas
 // A5 em pé, lado a lado (página 1 à esquerda, página 2 à direita), com linha de corte
 // vertical entre elas. Se o total de páginas A5 for ímpar, o espaço da direita da
 // última folha fica vazio.
-function printMirror(kind,hid=null){let pages=printPages(kind,hid),total=pages.reduce((s,p)=>s+p.length,0),isOrder=kind==='order';
- let cols=isOrder?'<col style="width:13%"><col style="width:19%"><col><col style="width:11%"><col style="width:9%">':'<col style="width:13%"><col style="width:19%"><col><col style="width:9%">';
- let a5=(pg,pi)=>{let rows=pg.map(r=>`<tr><td>${esc(r.code)}</td><td style="color:#657b92">${esc(r.stockText)}</td><td>${esc(r.name)}</td>${isOrder?`<td class="r" style="color:#00835e;font-weight:750">${fmt(r.quantity)}</td>`:''}<td>${esc(r.unit)}</td></tr>`).join('');
+function printMirrorHTML(kind,hid=null){let pages=printPages(kind,hid),total=pages.reduce((s,p)=>s+p.length,0),isOrder=kind==='order';
+ let cols=isOrder?'<col style="width:15%"><col style="width:17%"><col><col style="width:11%"><col style="width:9%">':'<col style="width:15%"><col style="width:17%"><col><col style="width:9%">';
+ let a5=(pg,pi)=>{let rows=pg.map(r=>`<tr><td class="code">${esc(r.code)}</td><td style="color:#657b92">${esc(r.stockText)}</td><td>${esc(r.name)}</td>${isOrder?`<td class="r" style="color:#00835e;font-weight:750">${fmt(r.quantity)}</td>`:''}<td>${esc(r.unit)}</td></tr>`).join('');
   return `<div class="a5"><div class="a5head">${isOrder?'PEDIDO DE COMPRA':'CONTAGEM DE ESTOQUE'} - HORTIFRÚTI<small>Emissão: ${new Date().toLocaleString('pt-BR')} | Total de Itens: ${total} | Página ${pi+1}/${pages.length}</small></div><table>${cols}<thead><tr><th>CÓD.</th><th>QTD ESTQ</th><th>MERCADORIA</th>${isOrder?'<th class="r">PEDIDO</th>':''}<th>UN</th></tr></thead><tbody>${rows}</tbody></table><div class="a5foot">Gerado automaticamente por Gestor Hortifrúti FLV</div></div>`};
  let sheets=[];for(let i=0;i<pages.length;i+=2){sheets.push(`<div class="a4">${a5(pages[i],i)}<div class="cut"></div>${pages[i+1]?a5(pages[i+1],i+1):'<div class="a5"></div>'}</div>`)}
- let html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Espelho FLV</title><style>*{box-sizing:border-box}body{font-family:Arial,sans-serif;margin:0;color:#253044}.a4{display:flex;width:297mm;height:210mm;page-break-after:always;overflow:hidden}.a4:last-child{page-break-after:auto}.a5{width:148mm;height:210mm;flex:0 0 148mm;overflow:hidden}.cut{width:0;border-left:1px dashed #999}.a5head{background:#075e43;color:#fff;padding:8px 10px;font-size:15px;font-weight:bold;line-height:1.2}.a5head small{display:block;margin-top:3px;font-size:9px;font-weight:normal;color:#c6e2d6}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px;line-height:1.2}th{background:#f0f4f9;text-align:left;padding:4px 6px;color:#475569}td{padding:3px 6px;border-bottom:1px solid #e5edf3;overflow-wrap:anywhere}tbody tr:nth-child(even){background:#f7f9fb}.r{text-align:right}.a5foot{padding:5px 10px;color:#94a3b8;font-size:8px}@page{size:A4 landscape;margin:0}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>${sheets.join('')}</body></html>`;
+ let html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Espelho FLV</title><style>*{box-sizing:border-box}body{font-family:Arial,sans-serif;margin:0;color:#253044}.a4{display:flex;width:297mm;height:210mm;page-break-after:always;overflow:hidden}.a4:last-child{page-break-after:auto}.a5{width:148mm;height:210mm;flex:0 0 148mm;overflow:hidden}.cut{width:0;border-left:1px dashed #999}.a5head{background:#075e43;color:#fff;padding:8px 10px;font-size:15px;font-weight:bold;line-height:1.2}.a5head small{display:block;margin-top:3px;font-size:9px;font-weight:normal;color:#c6e2d6}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px;line-height:1.2}th{background:#f0f4f9;text-align:left;padding:4px 6px;color:#475569}td{padding:3px 6px;border-bottom:1px solid #e5edf3;overflow-wrap:anywhere}td.code{font-size:8.5px;white-space:nowrap}tbody tr:nth-child(even){background:#f7f9fb}.r{text-align:right}.a5foot{padding:5px 10px;color:#94a3b8;font-size:8px}@page{size:297mm 210mm;margin:0}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>${sheets.join('')}</body></html>`;
  let win=window.open('','_blank');if(win){win.document.open();win.document.write(html);win.document.close();setTimeout(()=>win.print(),200);return}
  let f=document.createElement('iframe');f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';f.srcdoc=html;f.onload=()=>{try{f.contentWindow.focus();f.contentWindow.print()}catch(e){toast('Não foi possível imprimir: use Baixar PNG')}setTimeout(()=>f.remove(),60000)};document.body.append(f)}
+// ---------- PDF direto (A4 deitada, 2 páginas A5 lado a lado) ----------
+// O "Salvar como PDF" do Android ignora a orientação paisagem da página e
+// encolhe a folha deitada dentro de uma folha em pé, deixando a metade de
+// baixo em branco. Por isso o botão gera o PDF pronto aqui, já deitado e com
+// as colunas preenchidas até o fim da folha; é só abrir o arquivo e imprimir.
+function pdfTextWidth(t,fs,bold){let w=0;for(const ch of String(t)){if(ch===' ')w+=.278;else if(ch>='0'&&ch<='9')w+=.556;else if(ch===ch.toUpperCase()&&ch!==ch.toLowerCase())w+=bold?.68:.64;else if('.,:;()/-'.includes(ch))w+=.32;else w+=.5}return w*fs}
+function pdfWrap(t,maxW,fs,bold){let words=String(t).split(/\s+/).filter(Boolean),lines=[],line='';for(let word of words){while(pdfTextWidth(word,fs,bold)>maxW&&word.length>1){let cut=word.length;while(cut>1&&pdfTextWidth(word.slice(0,cut),fs,bold)>maxW)cut--;if(line){lines.push(line);line=''}lines.push(word.slice(0,cut));word=word.slice(cut)}let test=line?line+' '+word:word;if(pdfTextWidth(test,fs,bold)<=maxW||!line)line=test;else{lines.push(line);line=word}}if(line||!lines.length)lines.push(line);return lines}
+function pdfEsc(t){return String(t).replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)')}
+function pdfSheetContent(pages,sheetIdx,total,isOrder){
+ const PW=841.89,PH=595.28,A5=PW/2,MM=2.83465;
+ let out=[];
+ const rect=(x,y,w,h,c)=>{out.push(`${c} rg ${x.toFixed(1)} ${(PH-y-h).toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f`)};
+ const line=(x1,y1,x2,y2,c,dash)=>{out.push(`${c} RG ${dash?'[3 3] 0 d':'[] 0 d'} .6 w ${x1.toFixed(1)} ${(PH-y1).toFixed(1)} m ${x2.toFixed(1)} ${(PH-y2).toFixed(1)} l S [] 0 d`)};
+ const text=(x,y,t,fs,c,bold,align)=>{let w=pdfTextWidth(t,fs,bold);let tx=align==='r'?x-w:x;out.push(`BT /${bold?'F2':'F1'} ${fs} Tf ${c} rg ${tx.toFixed(1)} ${(PH-y).toFixed(1)} Td (${pdfEsc(t)}) Tj ET`)};
+ rect(0,0,PW,PH,'1 1 1');
+ line(A5,0,A5,PH,'.6 .6 .6',true);
+ for(let side=0;side<2;side++){
+  let pi=sheetIdx*2+side,pg=pages[pi];if(!pg)continue;
+  let x0=side*A5;
+  // Cabeçalho
+  rect(x0,0,A5,36,'.027 .369 .263');
+  text(x0+10,16,(isOrder?'PEDIDO DE COMPRA':'CONTAGEM DE ESTOQUE')+' - HORTIFRÚTI',11.25,'1 1 1',true);
+  text(x0+10,29,`Emissão: ${new Date().toLocaleString('pt-BR')} | Total de Itens: ${total} | Página ${pi+1}/${pages.length}`,6.75,'.78 .90 .84',false);
+  // Colunas: código 15%, estoque 17%, mercadoria resto, pedido 11%, un 9%
+  let cols=isOrder?[.15,.17,.48,.11,.09]:[.15,.17,.59,.09];
+  let xs=[x0];cols.forEach(c=>xs.push(xs[xs.length-1]+c*A5));
+  let heads=isOrder?['CÓD.','QTD ESTQ','MERCADORIA','PEDIDO','UN']:['CÓD.','QTD ESTQ','MERCADORIA','UN'];
+  let y=36;
+  rect(x0,y,A5,15,'.94 .96 .98');
+  heads.forEach((h,i)=>{let right=isOrder&&i===3;text(right?xs[i+1]-4.5:xs[i]+4.5,y+10.5,h,7.5,'.28 .33 .41',false,right?'r':'l')});
+  y+=15;
+  const nameChars=isOrder?42:52;
+  pg.forEach((r,ri)=>{
+   let nl=Math.ceil(r.name.length/nameChars),sl=Math.ceil(String(r.stockText).length/16),cl=Math.ceil(String(r.code).length/14);
+   let lines=Math.max(1,nl,sl,cl),rh=(5.05+3.2*(lines-1))*MM;
+   if(ri%2)rect(x0,y,A5,rh,'.97 .98 .98');
+   line(x0,y+rh,x0+A5,y+rh,'.90 .93 .95',false);
+   let base=y+10.5;
+   // Código: fonte menor e sem quebra, para o código de barras caber numa linha
+   let codeFs=6.4;while(codeFs>4.8&&pdfTextWidth(r.code,codeFs,false)>cols[0]*A5-9)codeFs-=.4;
+   text(xs[0]+4.5,base,r.code,codeFs,'.15 .19 .26',false);
+   pdfWrap(r.stockText,cols[1]*A5-9,7.5,false).forEach((ln,li)=>text(xs[1]+4.5,base+li*9.07,ln,7.5,'.40 .49 .57',false));
+   pdfWrap(r.name,cols[2]*A5-9,7.5,false).forEach((ln,li)=>text(xs[2]+4.5,base+li*9.07,ln,7.5,'.15 .19 .26',false));
+   if(isOrder){text(xs[4]-4.5,base,fmt(r.quantity),7.5,'0 .51 .37',true,'r');text(xs[4]+4.5,base,r.unit,7.5,'.15 .19 .26',false)}
+   else text(xs[3]+4.5,base,r.unit,7.5,'.15 .19 .26',false);
+   y+=rh;
+  });
+  text(x0+10,PH-8,'Gerado automaticamente por Gestor Hortifrúti FLV',6,'.58 .64 .62',false);
+ }
+ return out.join('\n');
+}
+function buildMirrorPDF(kind,hid){
+ let pages=printPages(kind,hid),total=pages.reduce((s,p)=>s+p.length,0),isOrder=kind==='order';
+ let sheets=Math.ceil(pages.length/2),objs=[];
+ const encLen=str=>{let n=0;for(const ch of str)n++;return n};
+ objs[1]='<< /Type /Catalog /Pages 2 0 R >>';
+ let kids=[];for(let i=0;i<sheets;i++)kids.push((5+i*2)+' 0 R');
+ objs[2]=`<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${sheets} >>`;
+ objs[3]='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+ objs[4]='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+ for(let i=0;i<sheets;i++){
+  let content=pdfSheetContent(pages,i,total,isOrder);
+  objs[5+i*2]=`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6+i*2} 0 R >>`;
+  objs[6+i*2]=`<< /Length ${encLen(content)} >>\nstream\n${content}\nendstream`;
+ }
+ // Monta em bytes Latin-1/WinAnsi (acentos do português cabem num byte)
+ const enc=str=>{let b=[];for(const ch of str){let c=ch.codePointAt(0);if(c===8212)b.push(151);else if(c===8211)b.push(150);else if(c===8226)b.push(149);else b.push(c<256?c:63)}return b};
+ let bytes=[],offsets=[];
+ const push=str=>{bytes.push(...enc(str))};
+ push('%PDF-1.4\n');
+ for(let n=1;n<objs.length;n++){offsets[n]=bytes.length;push(`${n} 0 obj\n${objs[n]}\nendobj\n`)}
+ let xref=bytes.length,count=objs.length;
+ push(`xref\n0 ${count}\n0000000000 65535 f \n`);
+ for(let n=1;n<count;n++)push(String(offsets[n]).padStart(10,'0')+' 00000 n \n');
+ push(`trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+ return new Blob([new Uint8Array(bytes)],{type:'application/pdf'});
+}
+function printMirror(kind,hid=null){
+ try{
+  let blob=buildMirrorPDF(kind,hid);
+  let file=new File([blob],`FLV_${kind==='stock'?'CONTAGEM':'PEDIDO'}_${today()}.pdf`,{type:'application/pdf'});
+  saveFiles([file]);
+  toast('PDF gerado: folha deitada, colunas até o fim. Abra o arquivo para imprimir.');
+ }catch(e){console.error('PDF',e);printMirrorHTML(kind,hid)}
+}
 // Gera uma ou mais imagens (páginas) para evitar estourar o limite de altura do canvas em listas grandes.
 function mirrorCanvases(kind,history=null){let rows=sheetData(kind,history),order=kind==='order',W=1440,pad=42,topH=192,colH=75,footH=93,MAXH=14000,widths=order?[117,280,780,135,128]:[117,330,865,128];
  let mc=document.createElement('canvas').getContext('2d');mc.font='26px Arial';
