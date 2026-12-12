@@ -210,7 +210,7 @@ function showVoiceErrorBalloon(phrase){
 function setPage(p){page=p;query='';filter='all';listLimit=200;closeModal();render()}
 function headerTitle(){return {stock:'Contagem de Estoque',order:'Realizar Pedido',history:'Contagens · 00h',products:'Produtos',settings:'Configurações',invoice:'Conferência de NF-e'}[page]||'FLV Mobile'}
 function render(){ensureDay();let y=lastPage===page?window.scrollY:0;lastPage=page;document.body.classList.toggle('dark',!!state.settings.dark);
- $('#app').innerHTML=`<header class="top"><button class="iconbtn" onclick="openDrawer()" aria-label="Menu">${ico('menu')}</button><div class="heading"><div class="eyebrow">FLV · OPERAÇÃO</div><h1>${headerTitle()}</h1></div>${voiceActive?`<button class="live ${voiceStatus==='reconnecting'?'reconnecting':''}" onclick="toggleVoice()" aria-label="Parar escuta"><i></i><span>${voiceStatus==='reconnecting'?'Reconectando…':'Ouvindo'}</span></button>`:''}${['stock','order'].includes(page)?`<button class="outline btnlabel" onclick="openInvoice()">${ico('fileText','sm')}<span>NF-e</span></button>`:''}</header>${voiceActive?`<div class="voicebar ${voiceStatus==='reconnecting'?'reconnecting':''}" id="voicebar"><span class="voicedot"></span><span id="voiceStatusTxt">${voiceStatus==='reconnecting'?'Reconectando…':'Ouvindo'}</span><span class="vlast" id="voiceLastTxt">${voiceInterim?esc('“'+voiceInterim+'…”'):(voiceLast?esc('Último: “'+voiceLast+'”'):'')}</span></div>`:''}<main class="main">${({stock:renderStock,order:renderOrder,history:renderHistory,products:renderProducts,settings:renderSettings,invoice:renderInvoice})[page]()}</main>${tabbar()}`;
+ $('#app').innerHTML=`<header class="top"><button class="iconbtn" onclick="openDrawer()" aria-label="Menu">${ico('menu')}</button><div class="heading"><div class="eyebrow">FLV · OPERAÇÃO</div><h1>${headerTitle()}</h1></div>${voiceActive?`<button class="live ${voiceStatus==='reconnecting'?'reconnecting':''}" onclick="toggleVoice()" aria-label="Parar escuta"><i></i><span>${voiceStatus==='reconnecting'?'Reconectando…':'Ouvindo'}</span></button>`:''}${['stock','order'].includes(page)?`<button class="outline btnlabel" onclick="openInvoice()">${ico('fileText','sm')}<span>NF-e</span></button>`:''}</header>${voiceActive?`<div class="voicebar ${voiceStatus==='reconnecting'?'reconnecting':''}" id="voicebar"><span class="voicedot"></span><span id="voiceStatusTxt">${voiceStatus==='reconnecting'?'Reconectando…':'Ouvindo · '+(voiceEngine()==='gemini'?'Gemini':'Google')}</span><span class="vlast" id="voiceLastTxt">${voiceInterim?esc('“'+voiceInterim+'…”'):(voiceLast?esc('Último: “'+voiceLast+'”'):'')}</span><button class="mini" style="flex-shrink:0" onclick="switchVoiceEngine(voiceEngine()==='gemini'?'chrome':'gemini')" title="Trocar motor de voz">${voiceEngine()==='gemini'?'Usar Google':'Usar Gemini'}</button></div>`:''}<main class="main">${({stock:renderStock,order:renderOrder,history:renderHistory,products:renderProducts,settings:renderSettings,invoice:renderInvoice})[page]()}</main>${tabbar()}`;
  if(y)window.scrollTo(0,y)}
 function tabbar(){return `<nav class="tabbar" aria-label="Navegação">${[['stock','package','Estoque'],['order','cart','Pedido'],['history','history','Contagens'],['products','book','Produtos']].map(([id,i,n])=>`<button class="tab ${page===id?'active':''}" onclick="setPage('${id}')">${ico(i)}<span>${n}</span></button>`).join('')}<button class="tab" onclick="openDrawer()">${ico('menu')}<span>Menu</span></button></nav>`}
 function searchBox(ph){return `<div class="search">${ico('search','sm')}<input id="searchInput" type="search" enterkeyhint="search" value="${esc(query)}" placeholder="${ph}" oninput="searchChange(this.value)" onfocus="this.select()" onkeydown="if(event.key==='Enter')searchEnter()" autocomplete="off">${page==='stock'||page==='order'?`<button class="mini" onclick="openScanner()" aria-label="Ler código de barras">${ico('scan','sm')}</button><button class="primary mini" onclick="toggleVoice()" aria-label="Comando de voz">${voiceActive?ico('stop','sm'):ico('mic','sm')}</button>`:''}</div>`}
@@ -316,13 +316,13 @@ function resetAll(){if(prompt('Para apagar todos os dados, digite APAGAR:')!=='A
 function voiceMatchesSection(){let es=Object.entries(state.matches);if(!es.length)return `<div class="sectionlabel">APRENDIZADO DE VOZ</div><div class="empty"><strong>Nada aprendido ainda</strong>Quando a voz ficar na dúvida e você escolher o produto certo, o jeito que você falou fica salvo aqui.</div>`;
  return `<div class="sectionlabel">APRENDIZADO DE VOZ · ${es.length}</div><div class="productlist">${es.map(([k,id])=>{let pr=product(id);return `<div class="productrow"><div class="info"><div class="name">\u201C${esc(k)}\u201D</div><div class="sub">\u2192 ${esc(pr?pr.name:'(produto removido)')}</div></div><button class="mini danger" aria-label="Esquecer" onclick="forgetVoiceMatch('${esc(k)}')">${ico('trash','sm')}</button></div>`}).join('')}</div><p class="tiny muted" style="margin-top:8px">O jeito que você falou fica salvo e vale também para a conferência de NF-e. Toque na lixeira para o app esquecer.</p>`}
 function forgetVoiceMatch(k){let id=state.matches[k];delete state.matches[k];let pr=product(id);if(pr&&pr.aliases)pr.aliases=pr.aliases.filter(a=>norm(a)!==k);persist();render();toast('Associação esquecida')}
-function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.3.1. Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
+function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.4. Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
 
 // ---------- Modais e menu ----------
 function showModal(title,body,extra=''){modal=title;$('#portal').innerHTML=`<div class="overlay" onclick="closeModal()"><div class="modal ${extra}" onclick="event.stopPropagation()" role="dialog"><div class="row between modalheader"><div><div class="eyebrow">FLV · OPERAÇÃO</div><h2>${title}</h2></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${body}</div></div>`}
 function closeModal(){stopCamera();$('#portal').innerHTML='';modal='';selected=null;activeInvoice=null;pendingVoiceCmd=null;if(typeof drainVoiceQueue==='function')setTimeout(drainVoiceQueue,80)}
 function openDrawer(){let names=[['stock','box','Contagem de Estoque','Contar câmara, gôndola e depósito'],['order','cart','Realizar Pedido','Montar o pedido do dia'],['history','history','Contagens','Histórico e fechamentos 00h'],['products','book','Produtos','Dicionário e capacidades'],['invoice','fileText','Conferência NF-e','Ler XML e comparar pedido'],['settings','settings','Configurações','Backup e aparência']];
- $('#portal').innerHTML=`<div class="drawerbg" onclick="closeModal()"><nav class="drawer" onclick="event.stopPropagation()"><div class="row between" style="margin-bottom:18px"><div class="row"><div class="tile" style="background:var(--btn);color:#fff">${ico('box')}</div><div><strong>FLV Mobile</strong><div class="eyebrow">HORTIFRÚTI</div></div></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${names.map(([id,i,n,d])=>`<button class="navitem ${page===id?'active':''}" onclick="setPage('${id}')"><span class="navico">${ico(i)}</span><span><b>${n}</b><small>${d}</small></span></button>`).join('')}<div style="flex:1"></div><button class="outline full btnlabel" style="margin-top:14px" onclick="state.settings.dark=!state.settings.dark;persist();render();openDrawer()">${state.settings.dark?ico('sun','sm'):ico('moon','sm')}<span>Modo ${state.settings.dark?'Claro':'Escuro'}</span></button><div class="tiny muted" style="text-align:center;margin-top:14px">Dados salvos no aparelho · v4.3.1</div></nav></div>`}
+ $('#portal').innerHTML=`<div class="drawerbg" onclick="closeModal()"><nav class="drawer" onclick="event.stopPropagation()"><div class="row between" style="margin-bottom:18px"><div class="row"><div class="tile" style="background:var(--btn);color:#fff">${ico('box')}</div><div><strong>FLV Mobile</strong><div class="eyebrow">HORTIFRÚTI</div></div></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${names.map(([id,i,n,d])=>`<button class="navitem ${page===id?'active':''}" onclick="setPage('${id}')"><span class="navico">${ico(i)}</span><span><b>${n}</b><small>${d}</small></span></button>`).join('')}<div style="flex:1"></div><button class="outline full btnlabel" style="margin-top:14px" onclick="state.settings.dark=!state.settings.dark;persist();render();openDrawer()">${state.settings.dark?ico('sun','sm'):ico('moon','sm')}<span>Modo ${state.settings.dark?'Claro':'Escuro'}</span></button><div class="tiny muted" style="text-align:center;margin-top:14px">Dados salvos no aparelho · v4.4</div></nav></div>`}
 
 // ---------- Espelhos (estoque e pedido) ----------
 function mirrorRows(kind,history=null){let r;if(history)r=history.entries.map(e=>({p:e.product,q:e.qty,u:e.product.unit}));else if(kind==='stock')r=Object.entries(state.stock).filter(([id,q])=>num(q)>0&&product(id)).map(([id,q])=>({p:product(id),q,u:product(id).unit}));else r=Object.entries(state.orders).filter(([id,o])=>num(o.qty)>0&&product(id)).map(([id,o])=>({p:product(id),q:o.qty,u:o.unit}));return r.filter(x=>x.p&&x.p.name).sort((a,b)=>COLL.compare(a.p.name,b.p.name))}
@@ -487,6 +487,157 @@ function exportInvoiceCSV(){let sum=invoiceSummary();download('flv-conferencia-n
 
 // ---------- Voz: só registra comando completo (produto inequívoco + quantidade) ----------
 let voiceRestart=null,voiceStarting=false,lastVoiceKey='',lastVoiceAt=0,voiceStatus='off',voiceInterim='',voiceLast='',voiceQueue=[];
+// ---------- Motor Gemini: grava a frase, manda o áudio e recebe os lançamentos ----------
+// A chave fica só neste aparelho (localStorage separado, fora do backup) e
+// nunca vai para o código. Cada frase falada é 1 pedido à API do Gemini.
+const GEMINI_MODEL='gemini-flash-latest';
+let geminiStream=null,geminiCtx=null,geminiNode=null,geminiSource=null,geminiQueue=Promise.resolve();
+let geminiSeg=null,geminiPre=[],geminiSilenceMs=0,geminiSpeechMs=0,geminiNoise=0.004,geminiLastBufAt=0;
+function geminiKey(){try{return localStorage.getItem('flv-gemini-api-key')||''}catch(e){return ''}}
+function voiceEngine(){return state.settings.voiceEngine==='gemini'?'gemini':'chrome'}
+function switchVoiceEngine(e){
+ state.settings.voiceEngine=e;persist();
+ if(e==='gemini'&&!geminiKey()){toast('Cole sua chave do Gemini em Configurações para usar este motor');setPage('settings');return}
+ let wasActive=voiceActive;
+ if(wasActive)stopVoiceSession(false);
+ render();
+ if(wasActive)setTimeout(toggleVoice,60);
+ else toast(e==='gemini'?'Motor Gemini selecionado':'Motor Google selecionado');
+}
+function saveGeminiKey(){let v=$('#geminiKey').value.trim();if(!v)return toast('Cole a chave do Gemini');try{localStorage.setItem('flv-gemini-api-key',v)}catch(e){}render();toast('Chave do Gemini salva neste aparelho')}
+function removeGeminiKey(){try{localStorage.removeItem('flv-gemini-api-key')}catch(e){}render();toast('Chave do Gemini removida')}
+async function testGeminiKey(){
+ let key=geminiKey();if(!key)return toast('Salve a chave primeiro');
+ toast('Testando a chave do Gemini…');
+ try{
+  let r=await fetch('https://generativelanguage.googleapis.com/v1beta/models',{headers:{'x-goog-api-key':key}});
+  if(r.ok){soundSuccess(false);toast('Chave do Gemini funcionando ✓')}
+  else{let t=await r.text();soundError();toast('Gemini recusou a chave ('+r.status+'). Confira se copiou inteira.');console.warn(t)}
+ }catch(e){soundError();toast('Sem internet para testar a chave')}
+}
+function voiceEngineSection(){
+ let e=voiceEngine(),hasKey=!!geminiKey();
+ let card=(id,title,desc)=>`<button class="outline" style="text-align:left;padding:13px;${e===id?'border:2px solid var(--btn);background:var(--soft)':''}" onclick="switchVoiceEngine('${id}')"><strong>${e===id?'● ':'○ '}${title}</strong><div class="tiny muted" style="margin-top:4px;line-height:1.5">${desc}</div></button>`;
+ return `<div class="sectionlabel">MOTOR DE VOZ DO MICROFONE</div><div class="panel">
+ <div class="actions" style="grid-template-columns:1fr 1fr">${card('chrome','Google (Chrome)','Transcreve enquanto você fala, lançamento mais rápido. Precisa de internet.')}
+ ${card('gemini','Gemini IA','Entende a frase inteira com seu catálogo de produtos. Demora ~1–3s por frase e precisa de internet e da chave abaixo.')}</div>
+ <div class="field" style="margin-top:13px"><label>Chave da API do Gemini ${hasKey?'· salva neste aparelho ✓':''}</label>
+ <input id="geminiKey" type="password" autocomplete="off" placeholder="${hasKey?'•••••••••••• (cole outra para trocar)':'Cole a chave aqui'}"></div>
+ <div class="actions"><button class="primary" onclick="saveGeminiKey()">Salvar chave</button><button class="outline" onclick="testGeminiKey()">Testar chave</button></div>
+ ${hasKey?`<button class="dangerbtn full" style="margin-top:8px" onclick="removeGeminiKey()">Remover chave deste aparelho</button>`:''}
+ <p class="tiny muted" style="margin-top:10px;line-height:1.6">A assinatura do Gemini Pro não liga direto no app: a chave é criada de graça no <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> (Get API key), com a mesma conta Google. Ela fica só neste celular, fora do backup. Cada frase falada é 1 pedido — fale vários itens de uma vez para gastar menos cota. No nível gratuito, o Google pode usar o áudio enviado para melhorar os produtos dele.</p>
+ </div>`;
+}
+// WAV 16 kHz mono a partir do áudio capturado (formato que o Gemini aceita)
+function encodeWAV(chunks,inputRate){
+ let total=chunks.reduce((s,c)=>s+c.length,0),all=new Float32Array(total),off=0;
+ for(const c of chunks){all.set(c,off);off+=c.length}
+ let ratio=inputRate/16000,outLen=Math.floor(total/ratio),pcm=new Int16Array(outLen);
+ for(let i=0;i<outLen;i++){
+  let start=Math.floor(i*ratio),end=Math.min(total,Math.floor((i+1)*ratio)),sum=0;
+  for(let j=start;j<end;j++)sum+=all[j];
+  let v=Math.max(-1,Math.min(1,sum/Math.max(1,end-start)));
+  pcm[i]=v<0?v*32768:v*32767;
+ }
+ let buf=new ArrayBuffer(44+pcm.length*2),dv=new DataView(buf);
+ const wstr=(o,t)=>{for(let i=0;i<t.length;i++)dv.setUint8(o+i,t.charCodeAt(i))};
+ wstr(0,'RIFF');dv.setUint32(4,36+pcm.length*2,true);wstr(8,'WAVEfmt ');
+ dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,1,true);
+ dv.setUint32(24,16000,true);dv.setUint32(28,32000,true);dv.setUint16(32,2,true);dv.setUint16(34,16,true);
+ wstr(36,'data');dv.setUint32(40,pcm.length*2,true);
+ pcm.forEach((v,i)=>dv.setInt16(44+i*2,v,true));
+ return new Blob([buf],{type:'audio/wav'});
+}
+function blobToBase64(blob){return new Promise((res,rej)=>{let r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(blob)})}
+async function sendGeminiAudio(wav,pageAtSpeak){
+ let key=geminiKey();if(!key)return;
+ voiceInterim='Gemini entendendo…';updateVoiceUI();
+ let catalog=state.products.slice(0,400).map(p=>p.name).join('; ');
+ let prompt=`Você ouve um funcionário de hortifrúti no Brasil contando estoque ou fazendo pedido, falando rápido. Transcreva o áudio em português e extraia cada lançamento (produto + quantidade + unidade).
+Catálogo de produtos (use o nome EXATO desta lista quando for um deles): ${catalog}
+Unidades possíveis: KG, CX, UN, BD, FD, SC. Se a unidade não for falada, use null. Não invente quantidade nem produto: se não entender, lancamentos vazio.
+Responda SOMENTE JSON neste formato: {"transcricao":"o que foi falado","lancamentos":[{"produto":"NOME EXATO DO CATALOGO","quantidade":5,"unidade":"CX"}]}`;
+ try{
+  let r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,{
+   method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},
+   body:JSON.stringify({contents:[{parts:[{text:prompt},{inlineData:{mimeType:'audio/wav',data:await blobToBase64(wav)}}]}],generationConfig:{temperature:0,responseMimeType:'application/json'}})
+  });
+  if(!r.ok){
+   let msg=r.status===429?'Cota do Gemini acabou por agora. Troque para o motor Google ou espere.':(r.status===400||r.status===403)?'Gemini recusou a chave. Confira em Configurações.':'Gemini falhou ('+r.status+'). Tente de novo.';
+   soundError();toast(msg);console.warn(await r.text());return;
+  }
+  let data=await r.json();
+  let text=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
+  let parsed;try{parsed=JSON.parse(text)}catch(e){parsed={transcricao:text,lancamentos:[]}}
+  let transcript=(parsed.transcricao||'').trim();
+  voiceInterim='';if(transcript)voiceLast=transcript;updateVoiceUI();
+  let items=Array.isArray(parsed.lancamentos)?parsed.lancamentos:[];
+  if(!items.length){if(transcript)handleVoice(transcript);return}
+  for(const item of items){
+   let qty=num(item.quantidade);if(!qty||!item.produto)continue;
+   let p=state.products.find(x=>norm(x.name)===norm(item.produto));
+   let cmd={name:String(item.produto).toLowerCase(),qty,unit:UW[String(item.unidade||'').toLowerCase()]||(UNITS.includes(item.unidade)?item.unidade:null),raw:transcript,page:pageAtSpeak};
+   if(modal){voiceQueue.push(cmd);continue}
+   if(p){if(commitVoice(p,cmd)==='modal'){/* fila segue nos próximos */}}
+   else if(processVoiceCmd(cmd)==='modal'){/* pop-up de dúvida aberto */}
+  }
+ }catch(e){soundError();toast('Sem internet ou erro ao falar com o Gemini');console.warn(e)}
+ finally{if(voiceInterim==='Gemini entendendo…'){voiceInterim='';updateVoiceUI()}}
+}
+function geminiFlushSegment(){
+ if(!geminiSeg||geminiSpeechMs<350){geminiSeg=null;geminiSpeechMs=0;geminiSilenceMs=0;return}
+ let chunks=geminiSeg,rate=geminiCtx?geminiCtx.sampleRate:48000,pageAtSpeak=page;
+ geminiSeg=null;geminiSpeechMs=0;geminiSilenceMs=0;
+ let wav=encodeWAV(chunks,rate);
+ // Um pedido por vez, na ordem falada, mesmo continuando a ouvir
+ geminiQueue=geminiQueue.then(()=>sendGeminiAudio(wav,pageAtSpeak));
+}
+async function startGeminiVoice(){
+ if(!geminiKey()){toast('Cole sua chave do Gemini em Configurações');setPage('settings');return}
+ if(!navigator.mediaDevices?.getUserMedia){toast('Microfone indisponível neste navegador');return}
+ try{
+  geminiStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1}});
+ }catch(e){soundError();showModal('Microfone bloqueado',`<div class="notice">Não foi possível usar o microfone. Permita o microfone para este site nas configurações do Chrome/Android.</div><button class="primary full" style="margin-top:12px" onclick="closeModal()">Entendi</button>`);return}
+ geminiCtx=new (window.AudioContext||window.webkitAudioContext)();
+ geminiSource=geminiCtx.createMediaStreamSource(geminiStream);
+ geminiNode=geminiCtx.createScriptProcessor(4096,1,1);
+ geminiSeg=null;geminiPre=[];geminiSilenceMs=0;geminiSpeechMs=0;geminiNoise=0.004;geminiLastBufAt=performance.now();
+ geminiNode.onaudioprocess=e=>{
+  if(!voiceActive)return;
+  let buf=e.inputBuffer.getChannelData(0),copy=new Float32Array(buf);
+  let now=performance.now(),dt=Math.min(250,now-geminiLastBufAt);geminiLastBufAt=now;
+  let sum=0;for(let i=0;i<copy.length;i+=4)sum+=copy[i]*copy[i];
+  let rms=Math.sqrt(sum/(copy.length/4));
+  let threshold=Math.max(0.02,geminiNoise*3.2);
+  if(!geminiSeg){
+   geminiNoise=geminiNoise*0.95+rms*0.05;
+   geminiPre.push(copy);if(geminiPre.length>4)geminiPre.shift();
+   if(rms>threshold){geminiSeg=[...geminiPre];geminiPre=[];geminiSpeechMs=dt;geminiSilenceMs=0;voiceInterim='Gravando…';updateVoiceUI()}
+   return;
+  }
+  geminiSeg.push(copy);
+  if(rms>threshold){geminiSpeechMs+=dt;geminiSilenceMs=0}
+  else{
+   geminiSilenceMs+=dt;
+   // Pausa de ~0,9s fecha a frase e manda para o Gemini; segue ouvindo a próxima
+   if(geminiSilenceMs>=900){voiceInterim='';geminiFlushSegment();updateVoiceUI();return}
+  }
+  let segMs=geminiSeg.reduce((s,c)=>s+c.length,0)/geminiCtx.sampleRate*1000;
+  if(segMs>20000)geminiFlushSegment();
+ };
+ geminiSource.connect(geminiNode);geminiNode.connect(geminiCtx.destination);
+ voiceActive=true;voiceStatus='listening';voiceInterim='';voiceLast='';
+ render();playTone(740,0,.09);
+ toast('Motor Gemini ouvindo · fale e faça uma pausa curta entre frases');
+}
+function stopGeminiVoice(){
+ try{geminiNode?.disconnect()}catch(e){}
+ try{geminiSource?.disconnect()}catch(e){}
+ try{geminiStream?.getTracks().forEach(t=>t.stop())}catch(e){}
+ try{geminiCtx?.close()}catch(e){}
+ geminiNode=geminiSource=geminiStream=geminiCtx=null;geminiSeg=null;geminiPre=[];
+}
+
 // ---------- Voz inteligente: entende fala rápida e vários itens de uma vez ----------
 // Não é só transcrever: o app cruza o que o Chrome ouviu (todas as alternativas
 // que ele sugere) com o dicionário de produtos, apelidos e o que já aprendeu,
@@ -642,9 +793,10 @@ function updateVoiceUI(){let bar=$('#voicebar'),txt=$('#voiceStatusTxt'),last=$(
 // O Chrome pode encerrar a sessão com uma frase parcial que nunca virou "final".
 // Se ela já é um comando completo, lança antes de reiniciar para não perder a fala.
 function flushVoiceInterim(){let phrase=voiceInterim;voiceInterim='';if(!phrase||!parseVoiceAll(phrase).length)return;let key=norm(phrase),now=Date.now();if(key===lastVoiceKey&&now-lastVoiceAt<1000)return;lastVoiceKey=key;lastVoiceAt=now;handleVoice(phrase)}
-function stopVoiceSession(redraw=true){voiceActive=false;voiceStatus='off';voiceInterim='';clearTimeout(voiceRestart);voiceStarting=false;try{voice?.abort()}catch(e){}if(redraw)render()}
+function stopVoiceSession(redraw=true){stopGeminiVoice();voiceActive=false;voiceStatus='off';voiceInterim='';clearTimeout(voiceRestart);voiceStarting=false;try{voice?.abort()}catch(e){}if(redraw)render()}
 function toggleVoice(){
  if(voiceActive){stopVoiceSession();toast('Escuta encerrada');return}
+ if(voiceEngine()==='gemini'){ensureAudio();startGeminiVoice();return}
  if(!window.isSecureContext){toast('Microfone: abra o aplicativo por HTTPS (ou localhost) e autorize a permissão do navegador.');return}
  let SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){toast('Reconhecimento de voz indisponível neste navegador. Use o Chrome para Android.');return}
  ensureAudio();voice=new SR();voice.lang='pt-BR';voice.continuous=true;voice.interimResults=true;voice.maxAlternatives=5;voiceInterim='';voiceLast='';
