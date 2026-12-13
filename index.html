@@ -328,13 +328,13 @@ function resetAll(){if(prompt('Para apagar todos os dados, digite APAGAR:')!=='A
 function voiceMatchesSection(){let es=Object.entries(state.matches);if(!es.length)return `<div class="sectionlabel">APRENDIZADO DE VOZ</div><div class="empty"><strong>Nada aprendido ainda</strong>Quando a voz ficar na dúvida e você escolher o produto certo, o jeito que você falou fica salvo aqui.</div>`;
  return `<div class="sectionlabel">APRENDIZADO DE VOZ · ${es.length}</div><div class="productlist">${es.map(([k,id])=>{let pr=product(id);return `<div class="productrow"><div class="info"><div class="name">\u201C${esc(k)}\u201D</div><div class="sub">\u2192 ${esc(pr?pr.name:'(produto removido)')}</div></div><button class="mini danger" aria-label="Esquecer" onclick="forgetVoiceMatch('${esc(k)}')">${ico('trash','sm')}</button></div>`}).join('')}</div><p class="tiny muted" style="margin-top:8px">O jeito que você falou fica salvo e vale também para a conferência de NF-e. Toque na lixeira para o app esquecer.</p>`}
 function forgetVoiceMatch(k){let id=state.matches[k];delete state.matches[k];let pr=product(id);if(pr&&pr.aliases)pr.aliases=pr.aliases.filter(a=>norm(a)!==k);persist();render();toast('Associação esquecida')}
-function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.7.1. Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
+function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.7.2. Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
 
 // ---------- Modais e menu ----------
 function showModal(title,body,extra=''){modal=title;$('#portal').innerHTML=`<div class="overlay" onclick="closeModal()"><div class="modal ${extra}" onclick="event.stopPropagation()" role="dialog"><div class="row between modalheader"><div><div class="eyebrow">FLV · OPERAÇÃO</div><h2>${title}</h2></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${body}</div></div>`}
 function closeModal(){stopCamera();if(typeof stopBalanceCapture==='function'&&balanceStream)stopBalanceCapture();$('#portal').innerHTML='';modal='';selected=null;activeInvoice=null;pendingVoiceCmd=null;if(typeof drainVoiceQueue==='function')setTimeout(drainVoiceQueue,80)}
 function openDrawer(){let names=[['stock','box','Contagem de Estoque','Contar câmara, gôndola e depósito'],['order','cart','Realizar Pedido','Montar o pedido do dia'],['balance','camera','Balanço · Inventário','Inventário com câmera, separado do estoque'],['history','history','Contagens','Histórico e fechamentos 00h'],['products','book','Produtos','Dicionário e capacidades'],['invoice','fileText','Conferência NF-e','Ler XML e comparar pedido'],['settings','settings','Configurações','Backup e aparência']];
- $('#portal').innerHTML=`<div class="drawerbg" onclick="closeModal()"><nav class="drawer" onclick="event.stopPropagation()"><div class="row between" style="margin-bottom:18px"><div class="row"><div class="tile" style="background:var(--btn);color:#fff">${ico('box')}</div><div><strong>FLV Mobile</strong><div class="eyebrow">HORTIFRÚTI</div></div></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${names.map(([id,i,n,d])=>`<button class="navitem ${page===id?'active':''}" onclick="setPage('${id}')"><span class="navico">${ico(i)}</span><span><b>${n}</b><small>${d}</small></span></button>`).join('')}<div style="flex:1"></div><button class="outline full btnlabel" style="margin-top:14px" onclick="state.settings.dark=!state.settings.dark;persist();render();openDrawer()">${state.settings.dark?ico('sun','sm'):ico('moon','sm')}<span>Modo ${state.settings.dark?'Claro':'Escuro'}</span></button><div class="tiny muted" style="text-align:center;margin-top:14px">Dados salvos no aparelho · v4.7.1</div></nav></div>`}
+ $('#portal').innerHTML=`<div class="drawerbg" onclick="closeModal()"><nav class="drawer" onclick="event.stopPropagation()"><div class="row between" style="margin-bottom:18px"><div class="row"><div class="tile" style="background:var(--btn);color:#fff">${ico('box')}</div><div><strong>FLV Mobile</strong><div class="eyebrow">HORTIFRÚTI</div></div></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${names.map(([id,i,n,d])=>`<button class="navitem ${page===id?'active':''}" onclick="setPage('${id}')"><span class="navico">${ico(i)}</span><span><b>${n}</b><small>${d}</small></span></button>`).join('')}<div style="flex:1"></div><button class="outline full btnlabel" style="margin-top:14px" onclick="state.settings.dark=!state.settings.dark;persist();render();openDrawer()">${state.settings.dark?ico('sun','sm'):ico('moon','sm')}<span>Modo ${state.settings.dark?'Claro':'Escuro'}</span></button><div class="tiny muted" style="text-align:center;margin-top:14px">Dados salvos no aparelho · v4.7.2</div></nav></div>`}
 
 // ---------- Sub-app Balanço / Inventário (separado do estoque) ----------
 // Contagem de inventário própria: sessões por data, itens com foto da banca,
@@ -599,7 +599,9 @@ function renderTraining(t){
  :'<div class="empty">Nenhuma etapa ainda. Comece pela foto da banca vazia.</div>'}
  <div class="actions" style="margin-top:12px">
  <button class="outline btnlabel" onclick="exportTraining()">${ico('download','sm')}<span>Exportar dataset</span></button>
+ <button class="primary btnlabel" onclick="openTrainRepoSave()">${ico('check','sm')}<span>${t.repoSavedAt?'Atualizar no repositório':'Salvar no meu repositório'}</span></button>
  <button class="outline" onclick="toggleTrainingClosed()">${t.closed?'Reabrir':'Fechar treinamento'}</button></div>
+ ${t.repoSavedAt?`<div class="tiny muted" style="margin-top:8px">Salvo no repositório privado em ${esc(t.repoPath||'')} · ${new Date(t.repoSavedAt).toLocaleString('pt-BR')}</div>`:'<div class="tiny muted" style="margin-top:8px">Ainda só neste aparelho. Salve no repositório para não perder.</div>'}
  <button class="dangerbtn full" style="margin-top:8px" onclick="deleteTraining()">Excluir treinamento</button>`;
 }
 function trainPhotoChosen(file){
@@ -639,6 +641,50 @@ function exportTraining(){let t=training();if(!t)return;let p=product(t.pid);
  JSON.stringify({app:'FLV Balanço · treinamento por caixas',exportedAt:new Date().toISOString(),
  product:p?{name:p.name,code:p.code,unit:p.unit,capacity:p.capacity}:null,bench:t.bench,kgPerBox:t.kgPerBox,steps:t.steps},null,2),'application/json');
  toast('Dataset exportado com fotos e pesos')}
+
+// Salvar dataset no repositorio privado do Joao (FLV-OPERA-O), via token dele.
+// Token fica so no aparelho, fora do backup e fora do codigo.
+const TRAIN_REPO={owner:'joaocarlooffice-source',repo:'FLV-OPERA-O'};
+function trainToken(){try{return localStorage.getItem('flv-github-token')||''}catch(e){return ''}}
+function openTrainRepoSave(){
+ let t=training();if(!t)return;
+ if(!trainToken()){
+  showModal('Salvar no seu repositório',`<div class="notice tiny" style="line-height:1.6">As fotos e dados do treinamento vão para o seu repositório <strong>privado</strong> ${TRAIN_REPO.owner}/${TRAIN_REPO.repo}, na pasta treinamentos/.<br><br>Para autorizar, crie um token no GitHub (Settings → Developer settings → Fine-grained tokens) só para esse repositório, com permissão <strong>Contents: Read and write</strong>, e cole abaixo. O token fica só neste aparelho — não mande no chat.</div>
+  <div class="field" style="margin-top:12px"><label>Token do GitHub</label><input id="trainTokenInput" type="password" placeholder="github_pat_..." autocomplete="off"></div>
+  <div class="actions" style="margin-top:12px"><button class="outline" onclick="closeModal()">Agora não</button>
+  <button class="primary" onclick="saveTrainToken()">Salvar token e enviar</button></div>`);
+  return;
+ }
+ uploadTrainingToRepo();
+}
+function saveTrainToken(){
+ let v=($('#trainTokenInput')?.value||'').trim();
+ if(!v)return toast('Cole o token do GitHub');
+ try{localStorage.setItem('flv-github-token',v)}catch(e){}
+ closeModal();uploadTrainingToRepo();
+}
+async function uploadTrainingToRepo(){
+ let t=training();if(!t)return;let p=product(t.pid);
+ let slug=(p?norm(p.name).toLowerCase().replace(/[^a-z0-9]+/g,'-'):'produto');
+ let path='treinamentos/'+t.date+'-'+slug+'-'+t.id.slice(0,8)+'.json';
+ let payload=JSON.stringify({app:'FLV Balanço · treinamento por caixas',savedAt:new Date().toISOString(),
+  product:p?{name:p.name,code:p.code,unit:p.unit,capacity:p.capacity}:null,bench:t.bench,kgPerBox:t.kgPerBox,steps:t.steps});
+ let headers={'Authorization':'Bearer '+trainToken(),'Accept':'application/vnd.github+json','Content-Type':'application/json'};
+ let api='https://api.github.com/repos/'+TRAIN_REPO.owner+'/'+TRAIN_REPO.repo+'/contents/'+path;
+ toast('Enviando treinamento para o repositório…');
+ try{
+  let sha=null,get=await fetch(api,{headers});
+  if(get.ok){let j=await get.json();sha=j.sha}
+  let body={message:'Treinamento '+(p?p.name:'')+' '+t.date+' · '+t.steps.length+' etapas',
+   content:btoa(unescape(encodeURIComponent(payload)))};
+  if(sha)body.sha=sha;
+  let r=await fetch(api,{method:'PUT',headers,body:JSON.stringify(body)});
+  if(r.status===401||r.status===403){toast('Token recusado · confira a permissão Contents do repositório privado');return}
+  if(!r.ok){toast('GitHub respondeu '+r.status+' · treinamento continua salvo no aparelho');return}
+  t.repoPath=path;t.repoSavedAt=new Date().toISOString();persist();render();soundSuccess(false);
+  toast('Treinamento salvo no seu repositório privado');
+ }catch(e){toast('Sem conexão · treinamento continua salvo no aparelho, tente enviar depois')}
+}
 
 // ---------- Espelhos (estoque e pedido) ----------
 function mirrorRows(kind,history=null){let r;if(history)r=history.entries.map(e=>({p:e.product,q:e.qty,u:e.product.unit}));else if(kind==='stock')r=Object.entries(state.stock).filter(([id,q])=>num(q)>0&&product(id)).map(([id,q])=>({p:product(id),q,u:product(id).unit}));else r=Object.entries(state.orders).filter(([id,o])=>num(o.qty)>0&&product(id)).map(([id,o])=>({p:product(id),q:o.qty,u:o.unit}));return r.filter(x=>x.p&&x.p.name).sort((a,b)=>COLL.compare(a.p.name,b.p.name))}
