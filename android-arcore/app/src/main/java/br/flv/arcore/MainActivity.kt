@@ -9,6 +9,7 @@ import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
@@ -70,8 +71,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             if (e.action == MotionEvent.ACTION_DOWN) synchronized(tapQueue) { tapQueue.add(e.x to e.y) }
             true
         }
-        val screenW = resources.displayMetrics.widthPixels
-        root.addView(glView, FrameLayout.LayoutParams(screenW, screenW * 4 / 3, Gravity.CENTER))
+        root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
             text = "Aponte para a banca e mova devagar para o ARCore mapear.\nToque nos 4 cantos da base."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
@@ -88,6 +88,17 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
     }
 
+    // imagem 3:4 em pe, 4:3 deitado: segue a orientacao do celular
+    private fun glLayoutParams(): FrameLayout.LayoutParams {
+        val dm = resources.displayMetrics
+        val portrait = dm.heightPixels >= dm.widthPixels
+        return if (portrait) FrameLayout.LayoutParams(dm.widthPixels, dm.widthPixels * 4 / 3, Gravity.CENTER)
+        else FrameLayout.LayoutParams(dm.heightPixels * 4 / 3, dm.heightPixels, Gravity.CENTER)
+    }
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        glView.layoutParams = glLayoutParams()
+    }
     private fun clearPoints() {
         synchronized(anchors) { anchors.forEach { it.detach() }; anchors.clear() }
         depthCells.fill(-1f); lastResult = null
