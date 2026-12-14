@@ -1,0 +1,276 @@
+package br.flv.arcore
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import android.os.Bundle
+import android.view.Gravity
+import android.view.MotionEvent
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import com.google.ar.core.Anchor
+import com.google.ar.core.ArCoreApk
+import com.google.ar.core.Config
+import com.google.ar.core.Frame
+import com.google.ar.core.HitResult
+import com.google.ar.core.Pose
+import com.google.ar.core.Session
+import com.google.ar.core.TrackingState
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+// FLV Scanner AR: 4 cantos da base + pontos da pilha ancorados no espaco.
+// Altura = distancia do ponto ao plano da base (profundidade medida pelo
+// ARCore). Volume = grade de alturas interpolada sobre a base.
+class MainActivity : Activity(), GLSurfaceView.Renderer {
+    private lateinit var glView: GLSurfaceView
+    private lateinit var status: TextView
+    private var session: Session? = null
+    private var installRequested = false
+    private var cameraTextureId = -1
+    private val anchors = mutableListOf<Anchor>()
+    private val tapQueue = mutableListOf<Pair<Float, Float>>()
+    @Volatile private var lastResult: Triple<Double, Double, Double>? = null // vol, avgH, maxH
+    private var product = ""
+    private var density = 350.0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        product = intent?.data?.getQueryParameter("produto") ?: ""
+        density = intent?.data?.getQueryParameter("densidade")?.toDoubleOrNull() ?: 350.0
+        val root = FrameLayout(this)
+        glView = GLSurfaceView(this)
+        glView.preserveEGLContextOnPause = true
+        glView.setEGLContextClientVersion(2)
+        glView.setRenderer(this)
+        glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        glView.setOnTouchListener { _, e ->
+            if (e.action == MotionEvent.ACTION_DOWN) synchronized(tapQueue) { tapQueue.add(e.x to e.y) }
+            true
+        }
+        root.addView(glView)
+        status = TextView(this).apply {
+            text = "Aponte para a banca e mova devagar para o ARCore mapear.\nToque nos 4 cantos da base."
+            setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
+            setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
+        }
+        root.addView(status, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val clear = Button(this).apply { text = "Limpar"; setOnClickListener { clearPoints() } }
+        val send = Button(this).apply { text = "Enviar volume ao FLV"; setOnClickListener { sendToFlv() } }
+        bar.addView(clear); bar.addView(send)
+        root.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        setContentView(root)
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
+    }
+
+    private fun clearPoints() {
+        synchronized(anchors) { anchors.forEach { it.detach() }; anchors.clear() }
+        lastResult = null
+        status.text = "Pontos limpos. Toque nos 4 cantos da base."
+    }
+
+    private fun sendToFlv() {
+        val r = lastResult
+        if (r == null) { Toast.makeText(this, "Marque 4 cantos e pelo menos 3 pontos da pilha", Toast.LENGTH_LONG).show(); return }
+        val kg = r.first * density
+        val url = "https://joaocarlooffice-source.github.io/FLV-OPERA-O-/" +
+            "?volume=${"%.3f".format(r.first)}&kg=${"%.1f".format(kg)}&altura=${"%.2f".format(r.second)}" +
+            if (product.isNotEmpty()) "&produto=${Uri.encode(product)}" else ""
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (session == null) {
+            try {
+                when (ArCoreApk.getInstance().requestInstall(this, !installRequested)) {
+                    ArCoreApk.InstallStatus.INSTALL_REQUESTED -> { installRequested = true; return }
+                    else -> {}
+                }
+                session = Session(this).also { s ->
+                    val cfg = Config(s)
+                    if (s.isDepthModeSupported(Config.DepthMode.AUTOMATIC))
+                        cfg.depthMode = Config.DepthMode.AUTOMATIC
+                    cfg.updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
+                    s.configure(cfg)
+                }
+            } catch (e: Exception) {
+                status.text = "ARCore indisponível: ${e.message}"; return
+            }
+        }
+        try { session?.resume() } catch (e: Exception) { status.text = "Erro ao iniciar AR: ${e.message}" }
+        glView.onResume()
+    }
+
+    override fun onPause() { super.onPause(); glView.onPause(); session?.pause() }
+
+    // ---------- render ----------
+    private var bgProgram = 0; private var ptProgram = 0
+    private val quad: FloatBuffer = floatBufferOf(
+        -1f, -1f, 0f, 0f, 1f, -1f, 1f, 0f, -1f, 1f, 0f, 1f, 1f, 1f, 1f, 1f)
+    private val viewM = FloatArray(16); private val projM = FloatArray(16); private val mvpM = FloatArray(16)
+
+    override fun onSurfaceCreated(gl: GL10?, cfg: EGLConfig?) {
+        GLES20.glClearColor(0f, 0f, 0f, 1f)
+        val tex = IntArray(1); GLES20.glGenTextures(1, tex, 0); cameraTextureId = tex[0]
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTextureId)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        session?.setCameraTextureName(cameraTextureId)
+        bgProgram = program(
+            "attribute vec4 aPos; attribute vec2 aUv; varying vec2 vUv;" +
+            "void main(){gl_Position=aPos; vUv=aUv;}",
+            "#extension GL_OES_EGL_image_external : require\nprecision mediump float;" +
+            "uniform samplerExternalOES uTex; varying vec2 vUv;" +
+            "void main(){gl_FragColor=texture2D(uTex,vUv);}")
+        ptProgram = program(
+            "attribute vec3 aPos; uniform mat4 uMvp;" +
+            "void main(){gl_Position=uMvp*vec4(aPos,1.0); gl_PointSize=26.0;}",
+            "precision mediump float; uniform vec4 uColor;" +
+            "void main(){vec2 d=gl_PointCoord-vec2(0.5); if(dot(d,d)>0.25) discard; gl_FragColor=uColor;}")
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
+        GLES20.glViewport(0, 0, w, h)
+        session?.setDisplayGeometry(0, w, h)
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        val s = session ?: return
+        if (cameraTextureId >= 0) s.setCameraTextureName(cameraTextureId)
+        val frame: Frame = try { s.update() } catch (e: Exception) { return }
+        handleTaps(frame)
+        // fundo da camera
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glUseProgram(bgProgram)
+        val aPos = GLES20.glGetAttribLocation(bgProgram, "aPos")
+        val aUv = GLES20.glGetAttribLocation(bgProgram, "aUv")
+        quad.position(0); GLES20.glEnableVertexAttribArray(aPos)
+        GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 16, quad)
+        quad.position(2); GLES20.glEnableVertexAttribArray(aUv)
+        GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, 16, quad)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTextureId)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(aPos); GLES20.glDisableVertexAttribArray(aUv)
+        // pontos ancorados
+        val cam = frame.camera
+        if (cam.trackingState != TrackingState.TRACKING) return
+        cam.getViewMatrix(viewM, 0); cam.getProjectionMatrix(projM, 0, 0.05f, 30f)
+        Matrix.multiplyMM(mvpM, 0, projM, 0, viewM, 0)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glUseProgram(ptProgram)
+        val pPos = GLES20.glGetAttribLocation(ptProgram, "aPos")
+        val pMvp = GLES20.glGetUniformLocation(ptProgram, "uMvp")
+        val pCol = GLES20.glGetUniformLocation(ptProgram, "uColor")
+        GLES20.glUniformMatrix4fv(pMvp, 1, false, mvpM, 0)
+        synchronized(anchors) {
+            anchors.forEachIndexed { i, a ->
+                if (a.trackingState != TrackingState.TRACKING) return@forEachIndexed
+                val t = a.pose.translation
+                val buf = floatBufferOf(t[0], t[1], t[2])
+                GLES20.glEnableVertexAttribArray(pPos)
+                GLES20.glVertexAttribPointer(pPos, 3, GLES20.GL_FLOAT, false, 0, buf)
+                if (i < 4) GLES20.glUniform4f(pCol, 0.13f, 0.77f, 0.37f, 1f)
+                else GLES20.glUniform4f(pCol, 0.94f, 0.27f, 0.27f, 1f)
+                GLES20.glDrawArrays(GLES20.GL_POINTS, 0, 1)
+                GLES20.glDisableVertexAttribArray(pPos)
+            }
+        }
+    }
+
+    private fun handleTaps(frame: Frame) {
+        val taps = synchronized(tapQueue) { val c = tapQueue.toList(); tapQueue.clear(); c }
+        for ((x, y) in taps) {
+            val hits: List<HitResult> = frame.hitTest(x, y)
+            val hit = hits.firstOrNull() ?: continue
+            synchronized(anchors) { anchors.add(hit.createAnchor()) }
+            runOnUiThread { updateStatus() }
+        }
+    }
+
+    private fun updateStatus() {
+        val pts = synchronized(anchors) { anchors.map { it.pose.translation } }
+        if (pts.size < 4) { status.text = "Canto ${pts.size} de 4 marcado. Continue nos cantos da base."; return }
+        if (pts.size < 7) { status.text = "Base marcada. Toque nos pontos altos da pilha (${pts.size - 4} de pelo menos 3)."; return }
+        val r = computeVolume(pts) ?: return
+        lastResult = r
+        status.text = "Volume ${"%.3f".format(r.first)} m³ · ${"%.0f".format(r.first * density)} kg\n" +
+            "altura média ${"%.2f".format(r.second)} m · pico ${"%.2f".format(r.third)} m · ${pts.size - 4} pontos"
+    }
+
+    // volume sobre a base: eixos pelos cantos, altura = distancia ao plano
+    private fun computeVolume(pts: List<FloatArray>): Triple<Double, Double, Double>? {
+        val c = pts.take(4)
+        val cx = c.map { it[0] }.average(); val cy = c.map { it[1] }.average(); val cz = c.map { it[2] }.average()
+        // ordena cantos ao redor do centro no plano horizontal
+        val sorted = c.sortedBy { kotlin.math.atan2((it[2] - cz).toDouble(), (it[0] - cx).toDouble()) }
+        val o = sorted[0]
+        val ex = norm(sub(sorted[1], o)); val ez0 = norm(sub(sorted[3], o))
+        val lenX = dist(sorted[1], o); val lenZ = dist(sorted[3], o)
+        if (lenX < 0.05 || lenZ < 0.05) return null
+        val up = norm(cross(ex, ez0))
+        val ez = norm(cross(up, ex))
+        val samples = pts.drop(4).map { p ->
+            val d = sub(p, o)
+            Triple(dot(d, ex) / lenX, dot(d, ez) / lenZ, abs(dot(d, up)).toDouble())
+        }.toMutableList()
+        listOf(0.0 to 0.0, 1.0 to 0.0, 1.0 to 1.0, 0.0 to 1.0, 0.5 to 0.0, 0.5 to 1.0, 0.0 to 0.5, 1.0 to 0.5)
+            .forEach { samples.add(Triple(it.first, it.second, 0.0)) }
+        val gx = 24; val gy = 12; var sum = 0.0; var maxH = 0.0
+        for (j in 0 until gy) for (i in 0 until gx) {
+            val u = (i + 0.5) / gx; val v = (j + 0.5) / gy
+            var ws = 0.0; var hs = 0.0
+            for (p in samples) {
+                val w = 1.0 / ((p.first - u) * (p.first - u) + (p.second - v) * (p.second - v) + 0.002)
+                ws += w; hs += w * p.third
+            }
+            val h = hs / ws; sum += h; maxH = max(maxH, h)
+        }
+        val avgH = sum / (gx * gy)
+        return Triple(lenX * lenZ * avgH, avgH, maxH)
+    }
+
+    private fun sub(a: FloatArray, b: FloatArray) = floatArrayOf(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+    private fun dot(a: FloatArray, b: FloatArray) = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).toDouble()
+    private fun cross(a: FloatArray, b: FloatArray) = floatArrayOf(
+        a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+    private fun norm(a: FloatArray): FloatArray {
+        val l = sqrt((a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).toDouble()).toFloat().coerceAtLeast(1e-6f)
+        return floatArrayOf(a[0] / l, a[1] / l, a[2] / l)
+    }
+    private fun dist(a: FloatArray, b: FloatArray): Double {
+        val d = sub(a, b); return sqrt(dot(d, d))
+    }
+    private fun floatBufferOf(vararg v: Float): FloatBuffer =
+        ByteBuffer.allocateDirect(v.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            .apply { put(v); position(0) }
+    private fun program(vs: String, fs: String): Int {
+        fun sh(type: Int, src: String): Int {
+            val id = GLES20.glCreateShader(type); GLES20.glShaderSource(id, src); GLES20.glCompileShader(id); return id
+        }
+        val p = GLES20.glCreateProgram()
+        GLES20.glAttachShader(p, sh(GLES20.GL_VERTEX_SHADER, vs))
+        GLES20.glAttachShader(p, sh(GLES20.GL_FRAGMENT_SHADER, fs))
+        GLES20.glLinkProgram(p); return p
+    }
+}
