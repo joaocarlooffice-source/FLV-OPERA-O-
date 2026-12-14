@@ -47,6 +47,8 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private val anchors = mutableListOf<Anchor>()
     private val tapQueue = mutableListOf<Pair<Float, Float>>()
     @Volatile private var lastResult: Triple<Double, Double, Double>? = null // vol, avgH, maxH
+    private val depthCells = FloatArray(24 * 12) { -1f } // altura maxima por celula da base
+    private var depthFrameCount = 0
     private var product = ""
     private var density = 350.0
 
@@ -83,7 +85,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
 
     private fun clearPoints() {
         synchronized(anchors) { anchors.forEach { it.detach() }; anchors.clear() }
-        lastResult = null
+        depthCells.fill(-1f); lastResult = null
         status.text = "Pontos limpos. Toque nos 4 cantos da base."
     }
 
@@ -159,6 +161,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         if (cameraTextureId >= 0) s.setCameraTextureName(cameraTextureId)
         val frame: Frame = try { s.update() } catch (e: Exception) { return }
         handleTaps(frame)
+        accumulateDepth(frame)
         // fundo da camera
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
         GLES20.glUseProgram(bgProgram)
@@ -198,6 +201,71 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
     }
 
+
+    // Relevo denso: amostra o mapa de profundidade do ARCore, projeta cada
+    // pixel para o mundo e guarda a maior altura de cada celula da base.
+    // E isso que transforma poucos pontos tocados num mapa de relevo cheio.
+    private fun accumulateDepth(frame: Frame) {
+        val pts = synchronized(anchors) { anchors.map { it.pose.translation } }
+        if (pts.size < 4) return
+        if (++depthFrameCount % 6 != 0) return // ~10x por segundo
+        val base = baseFrame(pts.take(4)) ?: return
+        val (o, ex, ez, up, lenX, lenZ) = base
+        val depth = try { frame.acquireDepthImage16Bits() } catch (e: Exception) { return }
+        try {
+            val intr = frame.camera.imageIntrinsics
+            val fx = intr.focalLength[0]; val fy = intr.focalLength[1]
+            val cx = intr.principalPoint[0]; val cy = intr.principalPoint[1]
+            val iw = intr.imageDimensions[0].toFloat(); val ih = intr.imageDimensions[1].toFloat()
+            val plane = depth.planes[0]
+            val buf = plane.buffer; val rowStride = plane.rowStride; val pixStride = plane.pixelStride
+            val camPose = frame.camera.pose
+            var filled = 0
+            var y = 0
+            while (y < depth.height) {
+                var x = 0
+                while (x < depth.width) {
+                    val idx = y * rowStride + x * pixStride
+                    val raw = (buf.get(idx).toInt() and 0xFF) or ((buf.get(idx + 1).toInt() and 0xFF) shl 8)
+                    val mm = raw ushr 3
+                    if (mm in 200..6000) {
+                        val z = mm / 1000f
+                        val u = x * iw / depth.width; val v = y * ih / depth.height
+                        val pc = floatArrayOf((u - cx) * z / fx, -(v - cy) * z / fy, -z)
+                        val pw = camPose.transformPoint(pc)
+                        val d = sub(pw, o)
+                        val gu = dot(d, ex) / lenX; val gv = dot(d, ez) / lenZ
+                        val h = dot(d, up)
+                        if (gu in 0.0..1.0 && gv in 0.0..1.0 && h > -0.05 && h < 1.5) {
+                            val gx = min(23, (gu * 24).toInt()); val gy = min(11, (gv * 12).toInt())
+                            val cell = gy * 24 + gx
+                            if (h.toFloat() > depthCells[cell]) depthCells[cell] = h.toFloat()
+                        }
+                    }
+                    x += 4
+                }
+                y += 4
+            }
+            filled = depthCells.count { it >= 0f }
+            if (filled > 80) runOnUiThread { updateStatus() }
+        } catch (e: Exception) {
+        } finally { depth.close() }
+    }
+
+    private data class BaseFrame(val o: FloatArray, val ex: FloatArray, val ez: FloatArray,
+                                 val up: FloatArray, val lenX: Double, val lenZ: Double)
+    private fun baseFrame(c: List<FloatArray>): BaseFrame? {
+        val cx = c.map { it[0] }.average(); val cz = c.map { it[2] }.average()
+        val sorted = c.sortedBy { kotlin.math.atan2((it[2] - cz).toDouble(), (it[0] - cx).toDouble()) }
+        val o = sorted[0]
+        val ex = norm(sub(sorted[1], o)); val ez0 = norm(sub(sorted[3], o))
+        val lenX = dist(sorted[1], o); val lenZ = dist(sorted[3], o)
+        if (lenX < 0.05 || lenZ < 0.05) return null
+        val up = norm(cross(ex, ez0))
+        val ez = norm(cross(up, ex))
+        return BaseFrame(o, ex, ez, up, lenX, lenZ)
+    }
+
     private fun handleTaps(frame: Frame) {
         val taps = synchronized(tapQueue) { val c = tapQueue.toList(); tapQueue.clear(); c }
         for ((x, y) in taps) {
@@ -212,10 +280,22 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         val pts = synchronized(anchors) { anchors.map { it.pose.translation } }
         if (pts.size < 4) { status.text = "Canto ${pts.size} de 4 marcado. Continue nos cantos da base."; return }
         if (pts.size < 7) { status.text = "Base marcada. Toque nos pontos altos da pilha (${pts.size - 4} de pelo menos 3)."; return }
-        val r = computeVolume(pts) ?: return
+        val dense = denseVolume(pts)
+        val r = dense ?: computeVolume(pts) ?: return
         lastResult = r
         status.text = "Volume ${"%.3f".format(r.first)} m³ · ${"%.0f".format(r.first * density)} kg\n" +
             "altura média ${"%.2f".format(r.second)} m · pico ${"%.2f".format(r.third)} m · ${pts.size - 4} pontos"
+    }
+
+
+    private fun denseVolume(pts: List<FloatArray>): Triple<Double, Double, Double>? {
+        val filled = depthCells.count { it >= 0f }
+        if (filled < 120) return null // menos de ~40% da base mapeada
+        val base = baseFrame(pts.take(4)) ?: return null
+        var sum = 0.0; var maxH = 0.0
+        for (h in depthCells) { val v = max(0f, h).toDouble(); sum += v; maxH = max(maxH, v) }
+        val avgH = sum / depthCells.size
+        return Triple(base.lenX * base.lenZ * avgH, avgH, maxH)
     }
 
     // volume sobre a base: eixos pelos cantos, altura = distancia ao plano
