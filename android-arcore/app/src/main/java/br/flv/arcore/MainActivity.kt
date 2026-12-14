@@ -19,7 +19,10 @@ import android.widget.TextView
 import android.widget.Toast
 import com.google.ar.core.Anchor
 import com.google.ar.core.ArCoreApk
+import com.google.ar.core.CameraConfig
+import com.google.ar.core.CameraConfigFilter
 import com.google.ar.core.Config
+import com.google.ar.core.Coordinates2d
 import com.google.ar.core.Frame
 import com.google.ar.core.HitResult
 import com.google.ar.core.Pose
@@ -34,6 +37,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+import java.util.EnumSet
 
 // FLV Scanner AR: 4 cantos da base + pontos da pilha ancorados no espaco.
 // Altura = distancia do ponto ao plano da base (profundidade medida pelo
@@ -66,7 +70,8 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             if (e.action == MotionEvent.ACTION_DOWN) synchronized(tapQueue) { tapQueue.add(e.x to e.y) }
             true
         }
-        root.addView(glView)
+        val screenW = resources.displayMetrics.widthPixels
+        root.addView(glView, FrameLayout.LayoutParams(screenW, screenW * 4 / 3, Gravity.CENTER))
         status = TextView(this).apply {
             text = "Aponte para a banca e mova devagar para o ARCore mapear.\nToque nos 4 cantos da base."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
@@ -108,6 +113,13 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                     else -> {}
                 }
                 session = Session(this).also { s ->
+                    try {
+                        val filter = CameraConfigFilter(s)
+                            .setTargetFps(EnumSet.of(CameraConfig.TargetFps.TARGET_FPS_30))
+                        val best = s.getSupportedCameraConfigs(filter)
+                            .minByOrNull { kotlin.math.abs(it.imageSize.width.toFloat() / it.imageSize.height - 4f / 3f) }
+                        if (best != null) s.cameraConfig = best
+                    } catch (e: Exception) {}
                     val cfg = Config(s)
                     if (s.isDepthModeSupported(Config.DepthMode.AUTOMATIC))
                         cfg.depthMode = Config.DepthMode.AUTOMATIC
@@ -126,8 +138,10 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
 
     // ---------- render ----------
     private var bgProgram = 0; private var ptProgram = 0
-    private val quad: FloatBuffer = floatBufferOf(
-        -1f, -1f, 0f, 0f, 1f, -1f, 1f, 0f, -1f, 1f, 0f, 1f, 1f, 1f, 1f, 1f)
+    private val quadPos = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
+    private val quadUv = FloatArray(8)
+    private val quad: FloatBuffer = floatBufferOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
+    private var quadUvBuf: FloatBuffer = floatBufferOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
     private val viewM = FloatArray(16); private val projM = FloatArray(16); private val mvpM = FloatArray(16)
 
     override fun onSurfaceCreated(gl: GL10?, cfg: EGLConfig?) {
@@ -152,7 +166,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
         GLES20.glViewport(0, 0, w, h)
-        session?.setDisplayGeometry(0, w, h)
+        session?.setDisplayGeometry(windowManager.defaultDisplay.rotation, w, h)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -167,10 +181,15 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         GLES20.glUseProgram(bgProgram)
         val aPos = GLES20.glGetAttribLocation(bgProgram, "aPos")
         val aUv = GLES20.glGetAttribLocation(bgProgram, "aUv")
+        try {
+            frame.transformCoordinates2d(
+                Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES, floatBufferOf(*quadPos),
+                Coordinates2d.TEXTURE_NORMALIZED, quadUvBuf)
+        } catch (e: Exception) {}
         quad.position(0); GLES20.glEnableVertexAttribArray(aPos)
-        GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 16, quad)
-        quad.position(2); GLES20.glEnableVertexAttribArray(aUv)
-        GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, 16, quad)
+        GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, quad)
+        quadUvBuf.position(0); GLES20.glEnableVertexAttribArray(aUv)
+        GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, 0, quadUvBuf)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTextureId)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
