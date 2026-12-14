@@ -328,13 +328,13 @@ function resetAll(){if(prompt('Para apagar todos os dados, digite APAGAR:')!=='A
 function voiceMatchesSection(){let es=Object.entries(state.matches);if(!es.length)return `<div class="sectionlabel">APRENDIZADO DE VOZ</div><div class="empty"><strong>Nada aprendido ainda</strong>Quando a voz ficar na dúvida e você escolher o produto certo, o jeito que você falou fica salvo aqui.</div>`;
  return `<div class="sectionlabel">APRENDIZADO DE VOZ · ${es.length}</div><div class="productlist">${es.map(([k,id])=>{let pr=product(id);return `<div class="productrow"><div class="info"><div class="name">\u201C${esc(k)}\u201D</div><div class="sub">\u2192 ${esc(pr?pr.name:'(produto removido)')}</div></div><button class="mini danger" aria-label="Esquecer" onclick="forgetVoiceMatch('${esc(k)}')">${ico('trash','sm')}</button></div>`}).join('')}</div><p class="tiny muted" style="margin-top:8px">O jeito que você falou fica salvo e vale também para a conferência de NF-e. Toque na lixeira para o app esquecer.</p>`}
 function forgetVoiceMatch(k){let id=state.matches[k];delete state.matches[k];let pr=product(id);if(pr&&pr.aliases)pr.aliases=pr.aliases.filter(a=>norm(a)!==k);persist();render();toast('Associação esquecida')}
-function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.8. Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
+function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.8.1. Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
 
 // ---------- Modais e menu ----------
 function showModal(title,body,extra=''){modal=title;$('#portal').innerHTML=`<div class="overlay" onclick="closeModal()"><div class="modal ${extra}" onclick="event.stopPropagation()" role="dialog"><div class="row between modalheader"><div><div class="eyebrow">FLV · OPERAÇÃO</div><h2>${title}</h2></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${body}</div></div>`}
-function closeModal(){stopCamera();if(typeof stopBalanceCapture==='function'&&balanceStream)stopBalanceCapture();$('#portal').innerHTML='';modal='';selected=null;activeInvoice=null;pendingVoiceCmd=null;if(typeof drainVoiceQueue==='function')setTimeout(drainVoiceQueue,80)}
+function closeModal(){stopCamera();if(typeof stopBalanceCapture==='function'&&balanceStream)stopBalanceCapture();if(typeof stopLiveRelief==='function'&&liveRelief.stream)stopLiveRelief();$('#portal').innerHTML='';modal='';selected=null;activeInvoice=null;pendingVoiceCmd=null;if(typeof drainVoiceQueue==='function')setTimeout(drainVoiceQueue,80)}
 function openDrawer(){let names=[['stock','box','Contagem de Estoque','Contar câmara, gôndola e depósito'],['order','cart','Realizar Pedido','Montar o pedido do dia'],['balance','camera','Balanço · Inventário','Inventário com câmera, separado do estoque'],['history','history','Contagens','Histórico e fechamentos 00h'],['products','book','Produtos','Dicionário e capacidades'],['invoice','fileText','Conferência NF-e','Ler XML e comparar pedido'],['settings','settings','Configurações','Backup e aparência']];
- $('#portal').innerHTML=`<div class="drawerbg" onclick="closeModal()"><nav class="drawer" onclick="event.stopPropagation()"><div class="row between" style="margin-bottom:18px"><div class="row"><div class="tile" style="background:var(--btn);color:#fff">${ico('box')}</div><div><strong>FLV Mobile</strong><div class="eyebrow">HORTIFRÚTI</div></div></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${names.map(([id,i,n,d])=>`<button class="navitem ${page===id?'active':''}" onclick="setPage('${id}')"><span class="navico">${ico(i)}</span><span><b>${n}</b><small>${d}</small></span></button>`).join('')}<div style="flex:1"></div><button class="outline full btnlabel" style="margin-top:14px" onclick="state.settings.dark=!state.settings.dark;persist();render();openDrawer()">${state.settings.dark?ico('sun','sm'):ico('moon','sm')}<span>Modo ${state.settings.dark?'Claro':'Escuro'}</span></button><div class="tiny muted" style="text-align:center;margin-top:14px">Dados salvos no aparelho · v4.8</div></nav></div>`}
+ $('#portal').innerHTML=`<div class="drawerbg" onclick="closeModal()"><nav class="drawer" onclick="event.stopPropagation()"><div class="row between" style="margin-bottom:18px"><div class="row"><div class="tile" style="background:var(--btn);color:#fff">${ico('box')}</div><div><strong>FLV Mobile</strong><div class="eyebrow">HORTIFRÚTI</div></div></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${names.map(([id,i,n,d])=>`<button class="navitem ${page===id?'active':''}" onclick="setPage('${id}')"><span class="navico">${ico(i)}</span><span><b>${n}</b><small>${d}</small></span></button>`).join('')}<div style="flex:1"></div><button class="outline full btnlabel" style="margin-top:14px" onclick="state.settings.dark=!state.settings.dark;persist();render();openDrawer()">${state.settings.dark?ico('sun','sm'):ico('moon','sm')}<span>Modo ${state.settings.dark?'Claro':'Escuro'}</span></button><div class="tiny muted" style="text-align:center;margin-top:14px">Dados salvos no aparelho · v4.8.1</div></nav></div>`}
 
 // ---------- Sub-app Balanço / Inventário (separado do estoque) ----------
 // Contagem de inventário própria: sessões por data, itens com foto da banca,
@@ -412,7 +412,7 @@ function openBalanceItem(pid){
  <div class="actions" style="margin-top:10px">
  <button class="primary btnlabel" onclick="startBalanceCapture()">${ico('camera','sm')}<span>Capturar girando em volta</span></button>
  <button class="outline btnlabel" onclick="estimateBalancePhoto('${pid}')">${ico('spark','sm')}<span>Estimar volume da imagem</span></button></div>
- <button class="primary full btnlabel" style="margin-top:8px" onclick="openReliefScanner('${pid}')">${ico('camera','sm')}<span>Scanner de relevo · 4 cantos + pontos de altura</span></button>
+ <button class="primary full btnlabel" style="margin-top:8px" onclick="openLiveRelief('${pid}')">${ico('camera','sm')}<span>Scanner de relevo ao vivo · câmera + pontos</span></button>
  <div id="balanceCapNote" class="tiny muted" style="margin-top:8px;line-height:1.5">Gire devagar em volta da banca, mantendo ela inteira na tela: o app fotografa sozinho a cada segundo, com o fundo aparecendo, igual à captura do Polycam.</div>
  <div id="balanceEstNote" class="tiny muted" style="margin-top:8px;line-height:1.5"></div>
  <div class="formgrid" style="margin-top:12px">
@@ -801,6 +801,139 @@ function applyRelief(){
   if(kg)kg.value=fmt(relief.result.kg);
   if(note)note.textContent='Scanner de relevo: volume '+fmt(relief.result.vol)+' m³ · altura média '+fmt(relief.result.avgH)+' m · confira e salve.';
   toast('Volume do relevo aplicado · confira e salve')},60);
+}
+
+// ---------- Scanner de relevo AO VIVO ----------
+// Camera aberta, toque coloca pontos que ficam ancorados na imagem
+// (rastreados quadro a quadro, como app de medida). Altura de cada ponto
+// e calculada pelo app a partir da escala da base conhecida na imagem:
+// distancia vertical do ponto ate a borda frontal da base, convertida
+// pela escala px/m da frente da banca.
+let liveRelief={pid:'',stream:null,corners:[],points:[],timer:null,result:null};
+async function openLiveRelief(pid){
+ liveRelief={pid,stream:null,corners:[],points:[],timer:null,result:null};
+ showModal('Scanner de relevo ao vivo',`<div class="notice tiny" style="line-height:1.6">
+ Segure o celular <strong>na altura da banca, de frente</strong>, pegando a base inteira.<br>
+ 1. Toque nos <strong>4 cantos da base</strong> (trás-esquerda, trás-direita, frente-direita, frente-esquerda).<br>
+ 2. Toque nos pontos altos da pilha — <strong>a altura o app calcula</strong> pela escala da base.<br>
+ Os pontos ficam ancorados na imagem enquanto você move o celular devagar.</div>
+ <div style="position:relative;margin-top:12px;background:#000;border-radius:14px;overflow:hidden">
+ <video id="liveVideo" autoplay playsinline muted style="width:100%;display:block;max-height:52vh;object-fit:cover"></video>
+ <canvas id="liveCanvas" style="position:absolute;inset:0;width:100%;height:100%;cursor:crosshair"></canvas></div>
+ <div id="liveStatus" class="tiny muted" style="margin-top:8px">Abrindo câmera…</div>
+ <div id="liveResult" style="margin-top:10px"></div>
+ <div class="actions" style="margin-top:10px">
+ <button class="outline" onclick="liveReliefUndo()">Desfazer ponto</button>
+ <button class="outline" onclick="liveRelief.corners=[];liveRelief.points=[];drawLiveRelief()">Limpar</button></div>
+ <button class="primary full" style="margin-top:8px" onclick="applyLiveRelief()">Usar este volume no item</button>`);
+ let cv=$('#liveCanvas');
+ cv.onclick=e=>{let r=cv.getBoundingClientRect();
+  let pt={x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height};
+  pt.tpl=grabTemplate(pt);
+  if(liveRelief.corners.length<4)liveRelief.corners.push(pt);
+  else{pt.h=liveAutoHeight(pt);liveRelief.points.push(pt)}
+  drawLiveRelief();computeLiveRelief()};
+ if(!navigator.mediaDevices?.getUserMedia){$('#liveStatus').textContent='Câmera indisponível neste navegador.';return}
+ try{liveRelief.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280}},audio:false})}
+ catch(e){$('#liveStatus').textContent='Permita a câmera para usar o scanner ao vivo.';return}
+ let v=$('#liveVideo');v.srcObject=liveRelief.stream;await v.play().catch(()=>{});
+ $('#liveStatus').textContent='Toque no canto 1 de 4 da base (trás-esquerda).';
+ liveRelief.timer=setInterval(trackLivePoints,120);
+ drawLiveRelief();
+}
+function stopLiveRelief(){clearInterval(liveRelief.timer);liveRelief.timer=null;
+ try{liveRelief.stream?.getTracks().forEach(t=>t.stop())}catch(e){}liveRelief.stream=null}
+function liveFrameCanvas(){let v=$('#liveVideo');if(!v||!v.videoWidth)return null;
+ let c=liveFrameCanvas._c||(liveFrameCanvas._c=document.createElement('canvas'));
+ c.width=320;c.height=Math.round(320*v.videoHeight/v.videoWidth);
+ c.getContext('2d').drawImage(v,0,0,c.width,c.height);return c}
+function grabTemplate(pt){let c=liveFrameCanvas();if(!c)return null;
+ let x=c.getContext('2d'),cx=Math.round(pt.x*c.width),cy=Math.round(pt.y*c.height),s=7;
+ try{let d=x.getImageData(Math.max(0,cx-s),Math.max(0,cy-s),s*2,s*2);return{data:d.data,w:s*2,h:s*2}}catch(e){return null}}
+function trackLivePoints(){
+ let c=liveFrameCanvas();if(!c)return;let x=c.getContext('2d');
+ let img;try{img=x.getImageData(0,0,c.width,c.height)}catch(e){return}
+ let all=[...liveRelief.corners,...liveRelief.points],moved=false;
+ all.forEach(pt=>{if(!pt.tpl)return;
+  let cx=Math.round(pt.x*c.width),cy=Math.round(pt.y*c.height),best=null,bestScore=1e18;
+  for(let dy=-10;dy<=10;dy+=2)for(let dx=-10;dx<=10;dx+=2){
+   let score=0;
+   for(let j=0;j<pt.tpl.h;j+=2)for(let i=0;i<pt.tpl.w;i+=2){
+    let px=cx+dx+i-7,py=cy+dy+j-7;
+    if(px<0||py<0||px>=c.width||py>=c.height){score+=9999;continue}
+    let a=(py*c.width+px)*4,b=(j*pt.tpl.w+i)*4;
+    score+=Math.abs(img.data[a]-pt.tpl.data[b])+Math.abs(img.data[a+1]-pt.tpl.data[b+1])+Math.abs(img.data[a+2]-pt.tpl.data[b+2])}
+   if(score<bestScore){bestScore=score;best={dx,dy}}}
+  if(best&&(best.dx||best.dy)){pt.x+=(best.dx)/c.width;pt.y+=(best.dy)/c.height;moved=true;
+   pt.tpl=grabTemplate(pt)||pt.tpl}});
+ liveRelief.points.forEach(pt=>pt.h=liveAutoHeight(pt));
+ if(moved||liveRelief.points.length){drawLiveRelief();computeLiveRelief()}
+}
+function liveAutoHeight(pt){
+ if(liveRelief.corners.length<4)return 0;
+ let v=$('#liveVideo'),W=v?.clientWidth||360,H=v?.clientHeight||480;
+ let fr=liveRelief.corners[2],fl=liveRelief.corners[3]; // frente-direita, frente-esquerda
+ let len=inventory().standardBench.len||2;
+ let frontPx=Math.hypot((fr.x-fl.x)*W,(fr.y-fl.y)*H);
+ if(!frontPx)return 0;
+ let pxPerM=frontPx/len;
+ let t=fl.x===fr.x?0.5:(pt.x-fl.x)/(fr.x-fl.x);
+ let baseY=fl.y+(fr.y-fl.y)*Math.max(0,Math.min(1,t));
+ let h=(baseY-pt.y)*H/pxPerM;
+ return Math.max(0,Math.min(1.2,h));
+}
+function drawLiveRelief(){
+ let cv=$('#liveCanvas'),v=$('#liveVideo');if(!cv||!v)return;
+ cv.width=v.clientWidth;cv.height=v.clientHeight;let x=cv.getContext('2d');
+ x.clearRect(0,0,cv.width,cv.height);
+ if(liveRelief.corners.length){x.strokeStyle='#22c55e';x.lineWidth=2;x.beginPath();
+  liveRelief.corners.forEach((c,i)=>{let px=c.x*cv.width,py=c.y*cv.height;i?x.lineTo(px,py):x.moveTo(px,py)});
+  if(liveRelief.corners.length===4)x.closePath();x.stroke();
+  liveRelief.corners.forEach((c,i)=>{x.fillStyle='#22c55e';x.beginPath();x.arc(c.x*cv.width,c.y*cv.height,8,0,7);x.fill();
+   x.fillStyle='#fff';x.font='bold 10px sans-serif';x.textAlign='center';x.fillText(i+1,c.x*cv.width,c.y*cv.height+3)})}
+ liveRelief.points.forEach(p=>{let px=p.x*cv.width,py=p.y*cv.height;
+  x.fillStyle=reliefColor(p.h/0.8);x.beginPath();x.arc(px,py,9,0,7);x.fill();
+  x.strokeStyle='#fff';x.lineWidth=2;x.stroke();
+  x.fillStyle='#fff';x.font='bold 11px sans-serif';x.textAlign='center';
+  x.fillText(Math.round(p.h*100)+'cm',px,py-13)});
+ let st=$('#liveStatus');
+ if(st)st.textContent=liveRelief.corners.length<4
+  ?('Toque no canto '+(liveRelief.corners.length+1)+' de 4 da base')
+  :('Base marcada · toque nos pontos altos da pilha ('+liveRelief.points.length+' pontos) · altura calculada pelo app');
+}
+function computeLiveRelief(){
+ let el=$('#liveResult');if(!el)return;
+ if(liveRelief.corners.length<4||liveRelief.points.length<3){
+  el.innerHTML='<div class="tiny muted">4 cantos + pelo menos 3 pontos da pilha para calcular o volume.</div>';return}
+ let H=reliefHomography(liveRelief.corners);
+ let pts=liveRelief.points.map(p=>({...reliefApply(H,p),h:p.h}));
+ [[0,0],[1,0],[1,1],[0,1],[.5,0],[.5,1],[0,.5],[1,.5]].forEach(([u,v])=>pts.push({u,v,h:0}));
+ const GX=24,GY=12;let sum=0,maxH=0,cells=[];
+ for(let gy=0;gy<GY;gy++){cells.push([]);
+  for(let gx=0;gx<GX;gx++){let u=(gx+.5)/GX,v=(gy+.5)/GY,ws=0,hs=0;
+   pts.forEach(p=>{let w=1/((p.u-u)**2+(p.v-v)**2+0.002);ws+=w;hs+=w*p.h});
+   let h=hs/ws;cells[gy].push(h);sum+=h;maxH=Math.max(maxH,h)}}
+ let avgH=sum/(GX*GY),bench=inventory().standardBench;
+ let dens=balanceDefaultDensity(product(liveRelief.pid)||{name:''});
+ let vol=bench.len*bench.wid*avgH,kg=vol*dens;
+ liveRelief.result={vol,kg,avgH,maxH};
+ el.innerHTML=`<canvas id="liveHeat" width="480" height="200" style="width:100%;border-radius:12px;display:block"></canvas>
+ <div class="notice" style="margin-top:8px"><strong>Volume ${fmt(vol)} m³ · ${fmt(kg)} kg</strong><br>
+ <span class="tiny">altura média ${fmt(avgH)} m · pico ${fmt(maxH)} m · base ${fmt(bench.len)} × ${fmt(bench.wid)} m · densidade ${fmt(dens)} kg/m³</span></div>`;
+ let hc=$('#liveHeat'),x=hc.getContext('2d'),cw=480/GX,ch=200/GY;
+ cells.forEach((row,gy)=>row.forEach((h,gx)=>{x.fillStyle=reliefColor(maxH?h/maxH:0);x.fillRect(gx*cw,gy*ch,cw+1,ch+1)}));
+}
+function liveReliefUndo(){if(liveRelief.points.length)liveRelief.points.pop();else liveRelief.corners.pop();
+ drawLiveRelief();computeLiveRelief()}
+function applyLiveRelief(){
+ if(!liveRelief.result)return toast('Marque os 4 cantos e pelo menos 3 pontos da pilha');
+ balanceVolume=Math.round(liveRelief.result.vol*1000)/1000;
+ balanceEstKg=Math.round(liveRelief.result.kg*10)/10;
+ let pid=liveRelief.pid,res=liveRelief.result;stopLiveRelief();closeModal();openBalanceItem(pid);
+ setTimeout(()=>{let hei=$('#balHei'),occ=$('#balOcc'),kg=$('#balKg'),note=$('#balanceEstNote');
+  if(hei)hei.value=fmt(res.avgH);if(occ)occ.value=100;if(kg)kg.value=fmt(res.kg);
+  if(note)note.textContent='Scanner ao vivo: volume '+fmt(res.vol)+' m³ · altura média '+fmt(res.avgH)+' m calculada pelo app · confira e salve.';
+  toast('Volume do scanner aplicado · confira e salve')},60);
 }
 
 // ---------- Espelhos (estoque e pedido) ----------
