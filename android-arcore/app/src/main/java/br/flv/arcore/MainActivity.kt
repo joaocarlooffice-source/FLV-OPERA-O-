@@ -49,7 +49,7 @@ import kotlin.math.sqrt
 import java.util.EnumSet
 import java.util.Locale
 
-// FLV Scanner AR v1.7: relevo AO VIVO desde o 1o ponto, recortado (clip)
+// FLV Scanner AR v1.8: relevo AO VIVO desde o 1o ponto, recortado (clip)
 // pelo poligono dos cantos da banca. 1 ponto = marcador, 2 = linha,
 // 3 = triangulo ja com relevo dentro, 4 = quadrilatero completo.
 // Nenhum triangulo da malha sai do poligono (nada sobre corredor/vizinha).
@@ -68,21 +68,30 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private val anchors = mutableListOf<Anchor>()
     private val tapQueue = mutableListOf<Pair<Float, Float>>()
     @Volatile private var lastResult: Triple<Double, Double, Double>? = null // vol, avgH, maxH
-    private val gridX = 48
-    private val gridY = 48 // grade densa 48x48 = 2.304 celulas (~1,9 cm cada)
+    // Volume/leitura calculados na thread de fundo (junto da malha); a UI
+    // so le e formata. Antes filledHeights+denseVolume rodavam na UI a
+    // cada 250 ms e davam soluco.
+    @Volatile private var bgVolume: Triple<Double, Double, Double>? = null
+    @Volatile private var bgPct = 0
+    @Volatile private var bgLocked = 0
+    @Volatile private var bgInsideTotal = 0
+    private val gridX = 32
+    private val gridY = 32 // grade de medicao 32x32 = 1.024 celulas (~2,8 cm cada)
     private val depthCells = FloatArray(gridX * gridY) { -1f }
     private val depthSamples = FloatArray(gridX * gridY * 8) { -1f } // janela temporal 8 frames
     private val depthSampleCount = IntArray(gridX * gridY)
     private val depthSampleIdx = IntArray(gridX * gridY)
     private val depthRejectStreak = IntArray(gridX * gridY)
     private val depthLocked = BooleanArray(gridX * gridY) // estavel (nao congelado)
-    // v1.7 (performance): a MEDICAO continua na grade 48x48 acima. So o
-    // desenho usa poligonos maiores, 24x24 celulas (25x25 vertices,
-    // ~3,8 cm por celula na banca de 0,91 m), reconstruido no maximo a
-    // cada 125 ms numa thread de fundo, com double-buffer e buffers GL
-    // pre-alocados. A camera continua desenhando a cada frame.
-    private val renderGridX = 24
-    private val renderGridY = 24
+    // v1.8 (performance): medicao na grade 32x32 acima (era 48x48; a media
+    // de alturas de um monte suave nao muda de forma relevante) e desenho
+    // com poligonos ainda maiores, 16x16 celulas (17x17 vertices, ~5,7 cm
+    // por celula na banca de 0,91 m, ~512 triangulos), reconstruido no
+    // maximo a cada 125 ms numa thread de fundo, com double-buffer e
+    // buffers GL pre-alocados. Volume/leitura tambem calculados nessa
+    // thread; a UI so formata o texto. A camera desenha a cada frame.
+    private val renderGridX = 16
+    private val renderGridY = 16
     private val renderVertsX = renderGridX + 1
     private val renderVertsY = renderGridY + 1
     private val meshUpdateIntervalNs = 125_000_000L
@@ -122,26 +131,30 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private val workerFilled = FloatArray(gridX * gridY)
     private val workerSmooth = FloatArray(gridX * gridY)
     private val uiMask = BooleanArray(gridX * gridY)
-    private val uiFilled = FloatArray(gridX * gridY)
-    private val uiSmooth = FloatArray(gridX * gridY)
     private val glMask = BooleanArray(gridX * gridY)
     private val workerMedian = FloatArray(9)
-    private val uiMedian = FloatArray(9)
     private val colorStopH = floatArrayOf(0.00f, 0.08f, 0.16f, 0.24f, 0.32f, 0.40f, 0.45f)
     private val colorStopR = floatArrayOf(0.50f, 0.42f, 0.08f, 0.45f, 0.98f, 0.98f, 0.92f)
     private val colorStopG = floatArrayOf(0.34f, 0.52f, 0.78f, 0.88f, 0.85f, 0.52f, 0.20f)
     private val colorStopB = floatArrayOf(0.17f, 0.16f, 0.28f, 0.22f, 0.15f, 0.10f, 0.12f)
     private val sampleScratch = IntArray(25)
     private val temporalScratch = FloatArray(8)
-    private val heightScratch = FloatArray(gridX * gridY)
+    private val workerHeightScratch = FloatArray(gridX * gridY)
     private val camMatrix = FloatArray(16)
     private val invCamMatrix = FloatArray(16)
+    // Intrinsics da camera em cache (imageIntrinsics e seus arrays alocavam
+    // a cada amostragem; a config da camera e fixa na sessao).
+    private var intrFx = 0f; private var intrFy = 0f
+    private var intrCx = 0f; private var intrCy = 0f
+    private var intrIw = 0f; private var intrIh = 0f
+    private var intrCached = false
     private var anchorScratch = FloatArray(64 * 3)
     private var centerAnchor: Anchor? = null
     private fun resetDepth() {
         depthCells.fill(-1f); depthSamples.fill(-1f)
         depthSampleCount.fill(0); depthSampleIdx.fill(0)
         depthRejectStreak.fill(0); depthLocked.fill(false)
+        bgVolume = null; bgPct = 0; bgLocked = 0; bgInsideTotal = 0
     }
     private var lastDepthNs = 0L
     private var product = ""
@@ -163,7 +176,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v1.7 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v1.8 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -171,7 +184,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v1.7"
+            text = "Scanner v1.8"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -241,6 +254,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                     else -> {}
                 }
                 session = Session(this).also { s ->
+                    intrCached = false
                     try {
                         val filter = CameraConfigFilter(s)
                             .setTargetFps(EnumSet.of(CameraConfig.TargetFps.TARGET_FPS_30))
@@ -479,8 +493,8 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         colors[offset + 2] = colorStopB[i] + (colorStopB[i + 1] - colorStopB[i]) * t
         colors[offset + 3] = if (locked) 0.90f else 0.45f
     }
-    // Constroi a malha DESENHADA (24x24, poligonos maiores) a partir da grade de medicao
-    // 48x48, na thread de fundo. Triangulo so entra se os 3 vertices estao
+    // Constroi a malha DESENHADA (16x16, poligonos maiores) a partir da grade de medicao
+    // 32x32, na thread de fundo. Triangulo so entra se os 3 vertices estao
     // dentro da banca e com altura lida (mesmo clip da v1.6).
     private fun buildMeshData(data: MeshData, pts: List<FloatArray>,
                               depth: FloatArray, locked: BooleanArray) {
@@ -510,6 +524,30 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         if (pts.size < 3) return
         val f = polygonFrame(pts) ?: return
         filledHeights(f, depth, workerMask, workerFilled, workerSmooth, workerMedian)
+        // Volume + leitura calculados aqui (thread de fundo), com a mesma
+        // matematica do denseVolume antigo: altura media das celulas
+        // validas de dentro x area do poligono; pico = percentil 98.
+        // A UI so formata o texto a partir destes campos.
+        var insideTotal = 0; var lockedCount = 0; var n = 0; var sum = 0.0
+        for (i in workerMask.indices) {
+            if (!workerMask[i]) continue
+            insideTotal++
+            if (locked[i]) lockedCount++
+            if (workerSmooth[i] >= 0f) {
+                val h = max(0f, workerSmooth[i])
+                workerHeightScratch[n++] = h; sum += h.toDouble()
+            }
+        }
+        bgInsideTotal = insideTotal; bgLocked = lockedCount
+        bgPct = lockedCount * 100 / max(1, insideTotal)
+        bgVolume = if (insideTotal == 0 || n < insideTotal / 5) null else {
+            // menos de 20% da banca mapeada = sem volume ainda
+            java.util.Arrays.sort(workerHeightScratch, 0, n)
+            val avgH = sum / n
+            val maxH = workerHeightScratch[min(n - 1, (n * 0.98).toInt())].toDouble()
+            Triple(f.area * avgH, avgH, maxH)
+        }
+        if (pts.size >= 4) bgVolume?.let { lastResult = it }
         val du = (f.uMax - f.uMin) / gridX
         val dv = (f.vMax - f.vMin) / gridY
         for (ry in 0 until renderVertsY) {
@@ -725,10 +763,11 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private fun accumulateDepth(frame: Frame) {
         val pts = synchronized(anchors) { anchors.take(4).map { it.pose.translation } }
         if (pts.size < 3) return // 3 pontos: triangulo ja acumula relevo ao vivo
-        // Amostragem no maximo a cada ~100 ms (antes: a cada 2 frames).
-        // A camera/malha continuam fluidas; a mediana temporal segue com 8.
+        // Amostragem no maximo a cada ~150 ms (v1.7: 100 ms; antes: a cada
+        // 2 frames). A camera/malha continuam fluidas; a mediana temporal
+        // segue com 8 amostras (~1,2 s de janela).
         val depthNow = System.nanoTime()
-        if (depthNow - lastDepthNs < 100_000_000L) return
+        if (depthNow - lastDepthNs < 150_000_000L) return
         lastDepthNs = depthNow
         val f = polygonFrame(pts) ?: return
         val depth = try { frame.acquireDepthImage16Bits() } catch (e: Exception) { return }
@@ -736,10 +775,16 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         try { raw = frame.acquireRawDepthImage16Bits() } catch (e: Exception) {}
         if (raw != null) try { conf = frame.acquireRawDepthConfidenceImage() } catch (e: Exception) {}
         try {
-            val intr = frame.camera.imageIntrinsics
-            val fx = intr.focalLength[0]; val fy = intr.focalLength[1]
-            val cx = intr.principalPoint[0]; val cy = intr.principalPoint[1]
-            val iw = intr.imageDimensions[0].toFloat(); val ih = intr.imageDimensions[1].toFloat()
+            if (!intrCached) {
+                val intr = frame.camera.imageIntrinsics
+                intrFx = intr.focalLength[0]; intrFy = intr.focalLength[1]
+                intrCx = intr.principalPoint[0]; intrCy = intr.principalPoint[1]
+                intrIw = intr.imageDimensions[0].toFloat(); intrIh = intr.imageDimensions[1].toFloat()
+                intrCached = true
+            }
+            val fx = intrFx; val fy = intrFy
+            val cx = intrCx; val cy = intrCy
+            val iw = intrIw; val ih = intrIh
             // Matrizes em arrays reutilizados: transformPoint alocava por celula.
             // Pose nao tem getMatrix() na API Java (so ArPose_getMatrix no C):
             // monta camera->mundo e a inversa do quaternion, sem alocar.
@@ -1010,21 +1055,20 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         val f = polygonFrame(pts)
         if (f == null) { status.text = "Pontos muito juntos ou alinhados. Desfaça e marque os cantos da cuba."; return }
-        insideCells(f, uiMask)
-        var insideCount = 0; var locked = 0
-        for (i in uiMask.indices) if (uiMask[i]) { insideCount++; if (depthLocked[i]) locked++ }
-        val insideTotal = max(1, insideCount)
-        val pct = locked * 100 / insideTotal
+        // Leitura/volume ja calculados na thread de fundo (bg*): aqui so
+        // formata o texto, sem filledHeights/insideCells na UI.
+        val insideTotal = max(1, bgInsideTotal)
+        val locked = bgLocked
+        val pct = bgPct
         if (pts.size == 3) {
-            val r = denseVolume(pts)
+            val r = bgVolume
             status.text = "Triângulo ao vivo (estimado) · Leitura: $pct% dentro da banca" +
                 (if (r != null) "\naltura média parcial ${"%.2f".format(Locale.US, r.second)} m · pico ${"%.2f".format(Locale.US, r.third)} m" else "") +
                 "\nMova devagar e toque no 4º canto p/ fechar a banca."
             return
         }
         val baseTxt = "Base ${"%.2f".format(Locale.US, f.lenX)} x ${"%.2f".format(Locale.US, f.lenZ)} m"
-        val dense = denseVolume(pts)
-        val r = dense ?: if (pts.size >= 7) computeVolume(pts) else null
+        val r = bgVolume ?: if (pts.size >= 7) computeVolume(pts) else null
         if (r == null) {
             status.text = "$baseTxt · Leitura: $pct%${if (pct >= 80) " OK" else " (estimado)"} ($locked/$insideTotal células da banca)\nGire devagar em volta da banca ou toque 3 pontos altos da pilha (${pts.size - 4}/3)."
             return
@@ -1032,26 +1076,6 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         lastResult = r
         status.text = "Volume ${"%.3f".format(Locale.US, r.first)} m³ · ${"%.0f".format(Locale.US, r.first * density)} kg · Leitura: $pct%${if (pct >= 80) " OK" else " (estimado)"}\n" +
             "altura média ${"%.2f".format(Locale.US, r.second)} m · pico ${"%.2f".format(Locale.US, r.third)} m · $baseTxt"
-    }
-
-    private fun denseVolume(pts: List<FloatArray>): Triple<Double, Double, Double>? {
-        val f = polygonFrame(pts) ?: return null
-        filledHeights(f, depthCells, uiMask, uiFilled, uiSmooth, uiMedian)
-        var insideTotal = 0; var n = 0; var sum = 0.0
-        for (i in uiMask.indices) {
-            if (!uiMask[i]) continue
-            insideTotal++
-            if (uiSmooth[i] >= 0f) {
-                val h = max(0f, uiSmooth[i])
-                heightScratch[n++] = h; sum += h.toDouble()
-            }
-        }
-        if (insideTotal == 0 || n < insideTotal / 5) return null // menos de 20% da banca mapeada
-        java.util.Arrays.sort(heightScratch, 0, n)
-        val avgH = sum / n
-        val maxH = heightScratch[min(n - 1, (n * 0.98).toInt())].toDouble() // pico = percentil 98
-        // volume so da area do poligono (nao do retangulo em volta)
-        return Triple(f.area * avgH, avgH, maxH)
     }
 
     // Reserva sem depth: pontos altos tocados, grade recortada pelo poligono.
