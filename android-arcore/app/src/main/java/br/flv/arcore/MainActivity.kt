@@ -701,6 +701,27 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         return if (n == 0) 0 else medianOfScratch(n)
     }
+    // Matriz 4x4 column-major da pose (camera->mundo) e sua inversa
+    // (mundo->camera), direto do quaternion+translacao, nos arrays
+    // reutilizados e sem alocar. Inversa de [R|t] rigida = [R^T|-R^T t].
+    private fun poseMatrices(pose: Pose, m: FloatArray, inv: FloatArray) {
+        val qx = pose.qx(); val qy = pose.qy(); val qz = pose.qz(); val qw = pose.qw()
+        val tx = pose.tx(); val ty = pose.ty(); val tz = pose.tz()
+        val xx = qx * qx; val yy = qy * qy; val zz = qz * qz
+        val xy = qx * qy; val xz = qx * qz; val yz = qy * qz
+        val wx = qw * qx; val wy = qw * qy; val wz = qw * qz
+        m[0] = 1f - 2f * (yy + zz); m[1] = 2f * (xy + wz); m[2] = 2f * (xz - wy); m[3] = 0f
+        m[4] = 2f * (xy - wz); m[5] = 1f - 2f * (xx + zz); m[6] = 2f * (yz + wx); m[7] = 0f
+        m[8] = 2f * (xz + wy); m[9] = 2f * (yz - wx); m[10] = 1f - 2f * (xx + yy); m[11] = 0f
+        m[12] = tx; m[13] = ty; m[14] = tz; m[15] = 1f
+        inv[0] = m[0]; inv[1] = m[4]; inv[2] = m[8]; inv[3] = 0f
+        inv[4] = m[1]; inv[5] = m[5]; inv[6] = m[9]; inv[7] = 0f
+        inv[8] = m[2]; inv[9] = m[6]; inv[10] = m[10]; inv[11] = 0f
+        inv[12] = -(m[0] * tx + m[1] * ty + m[2] * tz)
+        inv[13] = -(m[4] * tx + m[5] * ty + m[6] * tz)
+        inv[14] = -(m[8] * tx + m[9] * ty + m[10] * tz)
+        inv[15] = 1f
+    }
     private fun accumulateDepth(frame: Frame) {
         val pts = synchronized(anchors) { anchors.take(4).map { it.pose.translation } }
         if (pts.size < 3) return // 3 pontos: triangulo ja acumula relevo ao vivo
@@ -720,8 +741,9 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             val cx = intr.principalPoint[0]; val cy = intr.principalPoint[1]
             val iw = intr.imageDimensions[0].toFloat(); val ih = intr.imageDimensions[1].toFloat()
             // Matrizes em arrays reutilizados: transformPoint alocava por celula.
-            frame.camera.pose.getMatrix(camMatrix, 0)
-            frame.camera.pose.inverse().getMatrix(invCamMatrix, 0)
+            // Pose nao tem getMatrix() na API Java (so ArPose_getMatrix no C):
+            // monta camera->mundo e a inversa do quaternion, sem alocar.
+            poseMatrices(frame.camera.pose, camMatrix, invCamMatrix)
             val rimY = f.o[1] + 0.04f // nivel da borda (o = fundo da cuba)
             val depthPlane = depth.planes[0]
             val rawPlane = raw?.planes?.get(0)
