@@ -19,6 +19,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.google.ar.core.Anchor
+import com.google.ar.core.DepthPoint
+import com.google.ar.core.InstantPlacementPoint
+import com.google.ar.core.Plane
+import com.google.ar.core.Point
 import com.google.ar.core.ArCoreApk
 import com.google.ar.core.CameraConfig
 import com.google.ar.core.CameraConfigFilter
@@ -39,6 +43,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 import java.util.EnumSet
+import java.util.Locale
 
 // FLV Scanner AR: 4 cantos da base + pontos da pilha ancorados no espaco.
 // Altura = distancia do ponto ao plano da base (profundidade medida pelo
@@ -52,7 +57,11 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private val anchors = mutableListOf<Anchor>()
     private val tapQueue = mutableListOf<Pair<Float, Float>>()
     @Volatile private var lastResult: Triple<Double, Double, Double>? = null // vol, avgH, maxH
-    private val depthCells = FloatArray(24 * 12) { -1f } // altura maxima por celula da base
+    private val gridX = 24
+    private val gridY = 24 // banca quadrada: grade quadrada, nao 24x12
+    private val depthCells = FloatArray(gridX * gridY) { -1f }
+    private val depthPending = FloatArray(gridX * gridY) { -1f }
+    private val depthPendingHits = IntArray(gridX * gridY)
     private var depthFrameCount = 0
     private var product = ""
     private var density = 350.0
@@ -101,16 +110,16 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     }
     private fun clearPoints() {
         synchronized(anchors) { anchors.forEach { it.detach() }; anchors.clear() }
-        depthCells.fill(-1f); lastResult = null
+        depthCells.fill(-1f); depthPending.fill(-1f); depthPendingHits.fill(0); lastResult = null
         status.text = "Pontos limpos. Toque nos 4 cantos da base."
     }
 
     private fun sendToFlv() {
         val r = lastResult
-        if (r == null) { Toast.makeText(this, "Marque 4 cantos e pelo menos 3 pontos da pilha", Toast.LENGTH_LONG).show(); return }
+        if (r == null) { Toast.makeText(this, "Marque os 4 cantos e gire em volta para mapear o relevo (ou toque 3 pontos da pilha)", Toast.LENGTH_LONG).show(); return }
         val kg = r.first * density
         val url = "https://joaocarlooffice-source.github.io/FLV-OPERA-O-/" +
-            "?volume=${"%.3f".format(r.first)}&kg=${"%.1f".format(kg)}&altura=${"%.2f".format(r.second)}" +
+            "?volume=${"%.3f".format(Locale.US, r.first)}&kg=${"%.1f".format(Locale.US, kg)}&altura=${"%.2f".format(Locale.US, r.second)}&pico=${"%.2f".format(Locale.US, r.third)}" +
             if (product.isNotEmpty()) "&produto=${Uri.encode(product)}" else ""
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
@@ -266,10 +275,16 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                         val d = sub(pw, o)
                         val gu = dot(d, ex) / lenX; val gv = dot(d, ez) / lenZ
                         val h = dot(d, up)
-                        if (gu in 0.0..1.0 && gv in 0.0..1.0 && h > -0.05 && h < 1.5) {
-                            val gx = min(23, (gu * 24).toInt()); val gy = min(11, (gv * 12).toInt())
-                            val cell = gy * 24 + gx
-                            if (h.toFloat() > depthCells[cell]) depthCells[cell] = h.toFloat()
+                        if (gu in 0.0..1.0 && gv in 0.0..1.0 && h > -0.02 && h < 1.2) {
+                            val gx = min(gridX - 1, (gu * gridX).toInt()); val gy = min(gridY - 1, (gv * gridY).toInt())
+                            val cell = gy * gridX + gx
+                            val hf = max(0f, h.toFloat())
+                            if (depthCells[cell] < 0f || hf <= depthCells[cell] + 0.08f) {
+                                if (hf > depthCells[cell]) depthCells[cell] = hf
+                                depthPendingHits[cell] = 0
+                            } else if (abs(hf - depthPending[cell]) < 0.08f) {
+                                if (++depthPendingHits[cell] >= 3) { depthCells[cell] = hf; depthPendingHits[cell] = 0 }
+                            } else { depthPending[cell] = hf; depthPendingHits[cell] = 1 }
                         }
                     }
                     x += 4
@@ -277,7 +292,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                 y += 4
             }
             filled = depthCells.count { it >= 0f }
-            if (filled > 80) runOnUiThread { updateStatus() }
+            if (filled > gridX * gridY / 5) runOnUiThread { updateStatus() }
         } catch (e: Exception) {
         } finally { depth.close() }
     }
@@ -289,64 +304,92 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         val sorted = c.sortedBy { kotlin.math.atan2((it[2] - cz).toDouble(), (it[0] - cx).toDouble()) }
         val o = sorted[0]
         val ex = norm(sub(sorted[1], o)); val ez0 = norm(sub(sorted[3], o))
-        val lenX = dist(sorted[1], o); val lenZ = dist(sorted[3], o)
+        val lenX = (dist(sorted[1], o) + dist(sorted[2], sorted[3])) / 2
+        val lenZ = (dist(sorted[3], o) + dist(sorted[2], sorted[1])) / 2
         if (lenX < 0.05 || lenZ < 0.05) return null
-        val up = norm(cross(ex, ez0))
+        var up = norm(cross(ex, ez0))
+        if (up[1] < 0) up = floatArrayOf(-up[0], -up[1], -up[2]) // altura positiva para cima, sempre
         val ez = norm(cross(up, ex))
         return BaseFrame(o, ex, ez, up, lenX, lenZ)
     }
 
     private fun handleTaps(frame: Frame) {
         val taps = synchronized(tapQueue) { val c = tapQueue.toList(); tapQueue.clear(); c }
+        if (taps.isEmpty()) return
+        if (frame.camera.trackingState != TrackingState.TRACKING) {
+            runOnUiThread { status.text = "AR ainda mapeando: mova o celular devagar em volta da banca e toque de novo." }
+            return
+        }
+        val camPos = frame.camera.pose.translation
         for ((x, y) in taps) {
-            val hits: List<HitResult> = frame.hitTest(x, y)
-            val hit = hits.firstOrNull() ?: continue
-            synchronized(anchors) { anchors.add(hit.createAnchor()) }
+            val isPile = synchronized(anchors) { anchors.size >= 4 }
+            val hit = frame.hitTest(x, y)
+                .filter { h ->
+                    val t = h.trackable
+                    t !is InstantPlacementPoint &&
+                    t.trackingState == TrackingState.TRACKING &&
+                    (t !is Plane || h.isPoseInPolygon) &&
+                    dist(h.hitPose.translation, camPos) in 0.25..3.5
+                }
+                .minByOrNull { h ->
+                    val typeScore = when (h.trackable) {
+                        is DepthPoint -> if (isPile) 0 else 1
+                        is Point -> 1
+                        is Plane -> 2
+                        else -> 3
+                    }
+                    typeScore * 10 + dist(h.hitPose.translation, camPos)
+                }
+            if (hit == null) {
+                runOnUiThread { status.text = "Não achei superfície firme aí. Aproxime, mova devagar e toque de novo no mesmo lugar." }
+                continue
+            }
+            val total = synchronized(anchors) { anchors.add(hit.createAnchor()); anchors.size }
+            if (total == 4) { // base fechada: relevo comeca do zero, sem altura velha
+                depthCells.fill(-1f); depthPending.fill(-1f); depthPendingHits.fill(0)
+            }
             runOnUiThread { updateStatus() }
         }
     }
 
     private fun updateStatus() {
         val pts = synchronized(anchors) { anchors.map { it.pose.translation } }
-        if (pts.size < 4) { status.text = "Canto ${pts.size} de 4 marcado. Continue nos cantos da base."; return }
-        if (pts.size < 7) { status.text = "Base marcada. Toque nos pontos altos da pilha (${pts.size - 4} de pelo menos 3)."; return }
+        if (pts.size < 4) { status.text = "Canto ${pts.size} de 4 marcado. Continue nos cantos da cuba."; return }
+        val base = baseFrame(pts.take(4))
+        val baseTxt = if (base != null) "Base ${"%.2f".format(Locale.US, base.lenX)} x ${"%.2f".format(Locale.US, base.lenZ)} m" else "Base inválida"
         val dense = denseVolume(pts)
-        val r = dense ?: computeVolume(pts) ?: return
+        val r = dense ?: if (pts.size >= 7) computeVolume(pts) else null
+        if (r == null) {
+            val filled = depthCells.count { it >= 0f }
+            status.text = "$baseTxt · relevo ${filled * 100 / (gridX * gridY)}% mapeado.\nGire devagar em volta da banca ou toque 3 pontos altos da pilha (${pts.size - 4}/3)."
+            return
+        }
         lastResult = r
-        status.text = "Volume ${"%.3f".format(r.first)} m³ · ${"%.0f".format(r.first * density)} kg\n" +
-            "altura média ${"%.2f".format(r.second)} m · pico ${"%.2f".format(r.third)} m · ${pts.size - 4} pontos"
+        status.text = "Volume ${"%.3f".format(Locale.US, r.first)} m³ · ${"%.0f".format(Locale.US, r.first * density)} kg\n" +
+            "altura média ${"%.2f".format(Locale.US, r.second)} m · pico ${"%.2f".format(Locale.US, r.third)} m · $baseTxt"
     }
 
 
     private fun denseVolume(pts: List<FloatArray>): Triple<Double, Double, Double>? {
-        val filled = depthCells.count { it >= 0f }
-        if (filled < 120) return null // menos de ~40% da base mapeada
+        val heights = depthCells.filter { it >= 0f }.map { max(0f, it).toDouble() }.sorted()
+        if (heights.size < gridX * gridY * 2 / 5) return null // menos de 40% da base mapeada
         val base = baseFrame(pts.take(4)) ?: return null
-        var sum = 0.0; var maxH = 0.0
-        for (h in depthCells) { val v = max(0f, h).toDouble(); sum += v; maxH = max(maxH, v) }
-        val avgH = sum / depthCells.size
+        val avgH = heights.average()
+        val maxH = heights[min(heights.size - 1, (heights.size * 0.98).toInt())]
         return Triple(base.lenX * base.lenZ * avgH, avgH, maxH)
     }
 
     // volume sobre a base: eixos pelos cantos, altura = distancia ao plano
     private fun computeVolume(pts: List<FloatArray>): Triple<Double, Double, Double>? {
-        val c = pts.take(4)
-        val cx = c.map { it[0] }.average(); val cy = c.map { it[1] }.average(); val cz = c.map { it[2] }.average()
-        // ordena cantos ao redor do centro no plano horizontal
-        val sorted = c.sortedBy { kotlin.math.atan2((it[2] - cz).toDouble(), (it[0] - cx).toDouble()) }
-        val o = sorted[0]
-        val ex = norm(sub(sorted[1], o)); val ez0 = norm(sub(sorted[3], o))
-        val lenX = dist(sorted[1], o); val lenZ = dist(sorted[3], o)
-        if (lenX < 0.05 || lenZ < 0.05) return null
-        val up = norm(cross(ex, ez0))
-        val ez = norm(cross(up, ex))
+        val base = baseFrame(pts.take(4)) ?: return null
+        val (o, ex, ez, up, lenX, lenZ) = base
         val samples = pts.drop(4).map { p ->
             val d = sub(p, o)
-            Triple(dot(d, ex) / lenX, dot(d, ez) / lenZ, abs(dot(d, up)).toDouble())
+            Triple(dot(d, ex) / lenX, dot(d, ez) / lenZ, max(0.0, dot(d, up)))
         }.toMutableList()
         listOf(0.0 to 0.0, 1.0 to 0.0, 1.0 to 1.0, 0.0 to 1.0, 0.5 to 0.0, 0.5 to 1.0, 0.0 to 0.5, 1.0 to 0.5)
             .forEach { samples.add(Triple(it.first, it.second, 0.0)) }
-        val gx = 24; val gy = 12; var sum = 0.0; var maxH = 0.0
+        val gx = gridX; val gy = gridY; var sum = 0.0; var maxH = 0.0
         for (j in 0 until gy) for (i in 0 until gx) {
             val u = (i + 0.5) / gx; val v = (j + 0.5) / gy
             var ws = 0.0; var hs = 0.0
