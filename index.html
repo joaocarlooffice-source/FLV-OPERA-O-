@@ -245,7 +245,6 @@ function undoLastLaunch(){if(!lastUndoLaunch)return;let u=lastUndoLaunch;lastUnd
 // bem visíveis, total, últimos lançamentos e aviso se repetir o mesmo item.
 function showLaunchBalloon(o){
  let now=Date.now(),prev=lastLaunches[0];
- logActivity({stock:'contagem',order:'pedido',pickup:'deposito-lista','pickup-check':'deposito-pegou'}[o.kind]||o.kind,(o.p?o.p.name+' · ':'')+o.qtyText+' · '+o.totalText);
  let repeated=!!(prev&&prev.id===o.p.id&&prev.kind===o.kind&&now-prev.at<15000);
  lastLaunches.unshift({id:o.p.id,kind:o.kind,name:o.p.name,qtyText:o.qtyText,totalText:o.totalText,at:now});
  lastLaunches=lastLaunches.slice(0,5);lastUndoLaunch=o.undo||null;
@@ -264,11 +263,11 @@ function showVoiceErrorBalloon(phrase){
  soundError();
 }
 function setPage(p){page=p;query='';filter='all';listLimit=200;closeModal();render()}
-function headerTitle(){return {home:'Início',stock:'Contagem de Estoque',order:'Realizar Pedido',history:'Contagens · 00h',products:'Produtos',settings:'Configurações',invoice:'Conferência de NF-e',balance:'Balanço · Inventário',pickup:'Pegar no Depósito',admin:'Usuários e atividades'}[page]||'FLV Mobile'}
-function render(){if(!authUser){document.body.classList.toggle('dark',!!state.settings.dark);$('#app').innerHTML=renderAuth();return}ensureDay();let y=lastPage===page?window.scrollY:0;lastPage=page;document.body.classList.toggle('dark',!!state.settings.dark);
+function headerTitle(){return {home:'Início',stock:'Contagem de Estoque',order:'Realizar Pedido',history:'Contagens · 00h',products:'Produtos',settings:'Configurações',invoice:'Conferência de NF-e',balance:'Balanço · Inventário',pickup:'Pegar no Depósito'}[page]||'FLV Mobile'}
+function render(){ensureDay();let y=lastPage===page?window.scrollY:0;lastPage=page;document.body.classList.toggle('dark',!!state.settings.dark);
  let vb=voiceActive?`<div class="voicebar ${voiceStatus==='reconnecting'?'reconnecting':''}" id="voicebar"><span class="voicedot"></span><span id="voiceStatusTxt">${voiceStatus==='reconnecting'?'Reconectando…':voiceModeLabel()+' · '+(voiceEngine()==='gemini'?'Gemini':'Google')}</span><span class="vlast" id="voiceLastTxt">${voiceInterim?esc('“'+voiceInterim+'…”'):(voiceLast?esc('Último: “'+voiceLast+'”'):'')}</span><button class="mini" style="flex-shrink:0" onclick="switchVoiceEngine(voiceEngine()==='gemini'?'chrome':'gemini')" title="Trocar motor de voz">${voiceEngine()==='gemini'?'Usar Google':'Usar Gemini'}</button></div>`:'';
  if(page==='home'){$('#app').innerHTML=vb+renderHome();if(y)window.scrollTo(0,y);return}
- $('#app').innerHTML=`<header class="top"><button class="iconbtn" onclick="openDrawer()" aria-label="Menu">${ico('menu')}</button><div class="heading"><div class="eyebrow">FLV · OPERAÇÃO</div><h1>${headerTitle()}</h1></div>${voiceActive?`<button class="live ${voiceStatus==='reconnecting'?'reconnecting':''}" onclick="toggleVoice()" aria-label="Parar escuta"><i></i><span>${voiceStatus==='reconnecting'?'Reconectando…':(page==='pickup'&&pickupVoiceMode==='check'?'Conferência':'Ouvindo')}</span></button>`:''}${['stock','order'].includes(page)?`<button class="outline btnlabel" onclick="openInvoice()">${ico('fileText','sm')}<span>NF-e</span></button>`:''}</header>${vb}<main class="main">${({home:renderHome,stock:renderStock,order:renderOrder,history:renderHistory,products:renderProducts,settings:renderSettings,invoice:renderInvoice,balance:renderBalance,pickup:renderPickup,admin:renderAdmin})[page]()}</main>`;
+ $('#app').innerHTML=`<header class="top"><button class="iconbtn" onclick="openDrawer()" aria-label="Menu">${ico('menu')}</button><div class="heading"><div class="eyebrow">FLV · OPERAÇÃO</div><h1>${headerTitle()}</h1></div>${voiceActive?`<button class="live ${voiceStatus==='reconnecting'?'reconnecting':''}" onclick="toggleVoice()" aria-label="Parar escuta"><i></i><span>${voiceStatus==='reconnecting'?'Reconectando…':(page==='pickup'&&pickupVoiceMode==='check'?'Conferência':'Ouvindo')}</span></button>`:''}${['stock','order'].includes(page)?`<button class="outline btnlabel" onclick="openInvoice()">${ico('fileText','sm')}<span>NF-e</span></button>`:''}</header>${vb}<main class="main">${({home:renderHome,stock:renderStock,order:renderOrder,history:renderHistory,products:renderProducts,settings:renderSettings,invoice:renderInvoice,balance:renderBalance,pickup:renderPickup})[page]()}</main>`;
  if(y)window.scrollTo(0,y)}
 function tabbar(){return `<nav class="tabbar" aria-label="Navegação">${[['stock','package','Estoque'],['order','cart','Pedido'],['balance','camera','Balanço'],['history','history','Contagens'],['products','book','Produtos']].map(([id,i,n])=>`<button class="tab ${page===id?'active':''}" onclick="setPage('${id}')">${ico(i)}<span>${n}</span></button>`).join('')}<button class="tab" onclick="openDrawer()">${ico('menu')}<span>Menu</span></button></nav>`}
 function searchBox(ph){return `<div class="search">${ico('search','sm')}<input id="searchInput" type="search" enterkeyhint="search" value="${esc(query)}" placeholder="${ph}" oninput="searchChange(this.value)" onfocus="this.select()" onkeydown="if(event.key==='Enter')searchEnter()" autocomplete="off">${page==='stock'||page==='order'?`<button class="mini" onclick="openScanner()" aria-label="Ler código de barras">${ico('scan','sm')}</button><button class="primary mini" onclick="toggleVoice()" aria-label="Comando de voz">${voiceActive?ico('stop','sm'):ico('mic','sm')}</button>`:''}</div>`}
@@ -321,8 +320,8 @@ function renderHome(){
   <div class="home-brand"><div class="home-logo">${ico('box')}</div>
    <div><div class="hb-eyebrow">FLV Operação</div><div class="hb-name">Hortifrúti</div></div>
    ${voiceActive?`<button class="live home-live ${voiceStatus==='reconnecting'?'reconnecting':''}" onclick="toggleVoice()" aria-label="Parar escuta"><i></i><span>${voiceStatus==='reconnecting'?'Reconectando…':'Ouvindo'}</span></button>`:''}
-   <button class="home-avatar" onclick="openDrawer()" aria-label="Menu">${esc(authFirstName().charAt(0).toUpperCase())}</button></div>
-  <div class="home-greet">${greet}, ${esc(authFirstName())}</div>
+   <button class="home-avatar" onclick="openDrawer()" aria-label="Menu">J</button></div>
+  <div class="home-greet">${greet}, João</div>
   <div class="home-date">${esc(dateTxt)} · Hiper Moreira</div>
  </div></header>
  <div class="home-body">
@@ -371,7 +370,7 @@ function orderRows(){if(!bootReady)return '';let ps=state.products.filter(p=>sea
  return ps.slice(0,listLimit).map(p=>{let o=state.orders[p.id]||{qty:0,unit:defaultOrderUnit(p)},q=num(o.qty),c=conv(p,q,o.unit);
   return `<div class="ordercard ${q?'on':''}" data-order-id="${p.id}"><div class="row between"><div class="grow"><div class="name">${esc(p.name)}</div><div class="tiny muted">${esc(p.code||'Sem código')} · estoque ${fmt(state.stock[p.id])} ${p.unit}</div></div><select class="unitselect" aria-label="Unidade" onchange="setOrderUnit('${p.id}',this.value)">${UNITS.map(u=>`<option ${u===o.unit?'selected':''}>${u}</option>`).join('')}</select><input class="qty" aria-label="Adicionar quantidade" type="number" inputmode="decimal" min="0" step="any" value="" placeholder="${q?fmt(q):'0'}" onfocus="this.select()" oninput="orderAddPreview('${p.id}',this.value)" onchange="addOrderQty('${p.id}',this.value)"></div><div class="quick four"><button onclick="addOrder('${p.id}',1)">+1</button><button onclick="addOrder('${p.id}',3)">+3</button><button onclick="addOrder('${p.id}',5)">+5</button><button onclick="addOrder('${p.id}',10)">+10</button></div><div class="orderfoot" id="orderFoot-${p.id}">${orderFootText(p)}</div></div>`}).join('')+moreBtn(ps.length)}
 function setOrderUnit(id,u){let p=product(id);if(!p)return;state.lastUnits=state.lastUnits||{};state.lastUnits.order=u;state.orders[id]={qty:orderQty(id),unit:u};persist();render()}
-function setOrderQty(id,q){let p=product(id);if(!p)return;let v=Math.round(num(q)*1000)/1000,u=state.orders[id]?.unit||defaultOrderUnit(p);if(v)state.orders[id]={qty:v,unit:u};else delete state.orders[id];persist();render();logActivity('pedido',p.name+' · '+(v?fmt(v)+' '+u:'removido do pedido'))}
+function setOrderQty(id,q){let p=product(id);if(!p)return;let v=Math.round(num(q)*1000)/1000,u=state.orders[id]?.unit||defaultOrderUnit(p);if(v)state.orders[id]={qty:v,unit:u};else delete state.orders[id];persist();render()}
 function addOrder(id,n){setOrderQty(id,orderQty(id)+n)}
 // Texto do rodapé do cartão do Pedido: quantidade atual e conversão, quando houver.
 function orderFootText(p){let o=state.orders[p.id];if(!o||!num(o.qty))return '';let q=num(o.qty),c=conv(p,q,o.unit);return `No pedido: ${fmt(q)} ${esc(o.unit)}${c?(c.u===o.unit?'':` · = ${fmt(c.v)} ${c.u}`):' · Peso total desconhecido · sem conversão cadastrada'}`}
@@ -387,7 +386,7 @@ function clearOrders(){if(!Object.keys(state.orders).length)return toast('Pedido
 
 // ---------- Histórico ----------
 function renderHistory(){return `<div class="panel"><div class="eyebrow">FECHAMENTO AUTOMÁTICO ÀS 00H</div><p class="small muted">Na mudança do dia, o aplicativo arquiva o estoque anterior assim que for aberto novamente. Você também pode guardar um ponto de controle agora.</p><button class="primary full btnlabel" onclick="saveHistory()">${ico('check','sm')}<span>Salvar agora (${stats().items} itens)</span></button></div><div class="sectionlabel">FECHAMENTOS ARQUIVADOS</div>${state.history.length?state.history.map(h=>`<div class="panel" style="margin-bottom:9px"><div class="row between"><div><strong>${esc(h.label)}</strong><div class="tiny muted">${datefmt(h.at)} · ${h.entries.length} itens</div></div><button class="outline btnlabel" onclick="openHistory('${h.id}')">${ico('clipboard','sm')}<span>Visualizar</span></button></div></div>`).join(''):'<div class="empty"><strong>Nenhum fechamento ainda</strong>O primeiro arquivamento acontece ao salvar ou na próxima virada do dia.</div>'}`}
-function saveHistory(){if(archive('Fechamento manual')){logActivity('contagem-fechada',stats().items+' itens arquivados',true);render();toast('Contagem arquivada')}else toast('Nenhum item contado para arquivar')}
+function saveHistory(){if(archive('Fechamento manual')){render();toast('Contagem arquivada')}else toast('Nenhum item contado para arquivar')}
 function openHistory(id){let h=state.history.find(x=>x.id===id);if(!h)return;showModal('Fechamento arquivado',`<div class="notice">${esc(h.label)}<br>${datefmt(h.at)} · ${h.entries.length} itens</div><div class="preview" style="margin:12px 0">${sheetHTML('stock',h)}</div><div class="actions noprint"><button class="primary btnlabel" onclick="shareMirror('stock','${id}')">${ico('share','sm')}<span>Enviar imagem</span></button><button class="outline btnlabel" onclick="saveMirrorImage('stock','${id}')">${ico('download','sm')}<span>Baixar PNG</span></button><button class="outline btnlabel" onclick="printMirror('stock','${id}')">${ico('print','sm')}<span>PDF / Imprimir</span></button><button class="outline btnlabel" onclick="exportHistoryCSV('${id}')">${ico('download','sm')}<span>CSV</span></button></div><button class="dangerbtn full" onclick="deleteHistory('${id}')">Excluir histórico</button>`,'wide')}
 function deleteHistory(id){if(!confirm('Excluir este fechamento?'))return;state.history=state.history.filter(h=>h.id!==id);persist();closeModal();render()}
 function exportHistoryCSV(id){let h=state.history.find(x=>x.id===id);if(!h)return;download('flv-fechamento-'+h.at.slice(0,10)+'.csv',csv([['Código','Mercadoria','Quantidade','Unidade'],...h.entries.map(e=>[e.product.code||'',e.product.name||'(removido)',e.qty,e.product.unit||''])]),'text/csv')}
@@ -438,14 +437,13 @@ function resetAll(){if(prompt('Para apagar todos os dados, digite APAGAR:')!=='A
 function voiceMatchesSection(){let es=Object.entries(state.matches);if(!es.length)return `<div class="sectionlabel">APRENDIZADO DE VOZ</div><div class="empty"><strong>Nada aprendido ainda</strong>Quando a voz ficar na dúvida e você escolher o produto certo, o jeito que você falou fica salvo aqui.</div>`;
  return `<div class="sectionlabel">APRENDIZADO DE VOZ · ${es.length}</div><div class="productlist">${es.map(([k,id])=>{let pr=product(id);return `<div class="productrow"><div class="info"><div class="name">\u201C${esc(k)}\u201D</div><div class="sub">\u2192 ${esc(pr?pr.name:'(produto removido)')}</div></div><button class="mini danger" aria-label="Esquecer" onclick="forgetVoiceMatch('${esc(k)}')">${ico('trash','sm')}</button></div>`}).join('')}</div><p class="tiny muted" style="margin-top:8px">O jeito que você falou fica salvo e vale também para a conferência de NF-e. Toque na lixeira para o app esquecer.</p>`}
 function forgetVoiceMatch(k){let id=state.matches[k];delete state.matches[k];let pr=product(id);if(pr&&pr.aliases)pr.aliases=pr.aliases.filter(a=>norm(a)!==k);persist();render();toast('Associação esquecida')}
-function renderSettings(){let b=state.settings.lastBackup;return authSettingsSection()+`<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.10.0. Contagem e pedido ficam no banco local IndexedDB deste aparelho. O login e as atividades usam o repositório privado do GitHub (token só neste aparelho). Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
+function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.10.1. Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
 
 // ---------- Modais e menu ----------
 function showModal(title,body,extra=''){modal=title;$('#portal').innerHTML=`<div class="overlay" onclick="closeModal()"><div class="modal ${extra}" onclick="event.stopPropagation()" role="dialog"><div class="row between modalheader"><div><div class="eyebrow">FLV · OPERAÇÃO</div><h2>${title}</h2></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${body}</div></div>`}
 function closeModal(){stopCamera();if(typeof stopBalanceCapture==='function'&&balanceStream)stopBalanceCapture();if(typeof stopLiveRelief==='function'&&liveRelief.stream)stopLiveRelief();$('#portal').innerHTML='';modal='';selected=null;activeInvoice=null;pendingVoiceCmd=null;if(typeof drainVoiceQueue==='function')setTimeout(drainVoiceQueue,80)}
 function openDrawer(){let names=[['home','home','Início','Tela inicial do FLV'],['stock','box','Contagem de Estoque','Contar câmara, gôndola e depósito'],['order','cart','Realizar Pedido','Montar o pedido do dia'],['pickup','check','Pegar no Depósito','O que falta na loja · marcar o que pegou'],['balance','camera','Balanço · Inventário','Inventário com câmera, separado do estoque'],['history','history','Contagens','Histórico e fechamentos 00h'],['products','book','Produtos','Dicionário e capacidades'],['invoice','fileText','Conferência NF-e','Ler XML e comparar pedido'],['settings','settings','Configurações','Backup e aparência']];
- if(authIsAdm())names.splice(8,0,['admin','settings','Usuários e atividades','ADM · logins e atividades dos aparelhos']);
- $('#portal').innerHTML=`<div class="drawerbg" onclick="closeModal()"><nav class="drawer" onclick="event.stopPropagation()"><div class="row between" style="margin-bottom:18px"><div class="row"><div class="tile" style="background:var(--btn);color:#fff">${ico('box')}</div><div><strong>FLV Mobile</strong><div class="eyebrow">HORTIFRÚTI</div></div></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${names.map(([id,i,n,d])=>`<button class="navitem ${page===id?'active':''}" onclick="setPage('${id}')"><span class="navico">${ico(i)}</span><span><b>${n}</b><small>${d}</small></span></button>`).join('')}<div style="flex:1"></div><button class="outline full btnlabel" style="margin-top:14px" onclick="state.settings.dark=!state.settings.dark;persist();render();openDrawer()">${state.settings.dark?ico('sun','sm'):ico('moon','sm')}<span>Modo ${state.settings.dark?'Claro':'Escuro'}</span></button><div class="tiny muted" style="text-align:center;margin-top:14px">${esc(authUser?authUser.nome+' · ':'')}Dados salvos no aparelho · v4.10.0</div><button class="outline full" style="margin-top:10px" onclick="authLogout()">Sair</button></nav></div>`}
+ $('#portal').innerHTML=`<div class="drawerbg" onclick="closeModal()"><nav class="drawer" onclick="event.stopPropagation()"><div class="row between" style="margin-bottom:18px"><div class="row"><div class="tile" style="background:var(--btn);color:#fff">${ico('box')}</div><div><strong>FLV Mobile</strong><div class="eyebrow">HORTIFRÚTI</div></div></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${names.map(([id,i,n,d])=>`<button class="navitem ${page===id?'active':''}" onclick="setPage('${id}')"><span class="navico">${ico(i)}</span><span><b>${n}</b><small>${d}</small></span></button>`).join('')}<div style="flex:1"></div><button class="outline full btnlabel" style="margin-top:14px" onclick="state.settings.dark=!state.settings.dark;persist();render();openDrawer()">${state.settings.dark?ico('sun','sm'):ico('moon','sm')}<span>Modo ${state.settings.dark?'Claro':'Escuro'}</span></button><div class="tiny muted" style="text-align:center;margin-top:14px">Dados salvos no aparelho · v4.10.1</div></nav></div>`}
 
 
 // ---------- Pegar no Depósito (lista de reposição com check) ----------
@@ -521,7 +519,6 @@ function savePickup(pid){
 function togglePickup(id){
  let i=pickupList().find(x=>x.id===id);if(!i)return;
  i.done=!i.done;persist();render();
- {let p=product(i.pid);logActivity('deposito-pegou',(i.done?'Pegou ':'Desmarcou ')+(p?p.name:'item')+' · '+fmt(i.qty)+' '+i.unit)}
  if(i.done){soundSuccess(false);if(navigator.vibrate)navigator.vibrate(40);
   let left=pickupList().filter(x=>!x.done).length;
   toast(left?'Pego ✓ · faltam '+left+' '+(left===1?'item':'itens'):'Tudo pego! ✅')}}
@@ -1950,496 +1947,17 @@ function acceptScan(code,target=''){code=String(code||'').trim();if(!code)return
 
 // ---------- Inicialização imediata (sem tela de carregamento) ----------
 function showStartupError(err){let root=document.getElementById('app');if(root&&!root.innerHTML.trim())root.innerHTML='<main style="padding:24px;font:14px system-ui;color:#075e43"><h2>FLV Mobile</h2><p>Erro ao abrir a interface. Reabra o arquivo.</p></main>';console.error('FLV:',err)}
-// ===== LOGIN FLV (repositório privado) INÍCIO =====
-// Login por aparelho usando SOMENTE um repositório privado do GitHub:
-//   data/usuarios.json                 -> logins (senha só como hash PBKDF2 + salt)
-//   data/atividades/<deviceId>.json    -> atividades daquele aparelho (1 arquivo
-//                                         por aparelho = sem conflito entre aparelhos)
-// Cada aparelho guarda um token PAT fine-grained (só esse repo, Contents
-// leitura/escrita) apenas no localStorage, colado pelo próprio usuário.
-// Nunca vai no chat, no código nem no backup (o backup exporta só o `state`).
-// Offline: depois de um login válido, a sessão + cache de usuários permitem
-// entrar sem internet; atividades ficam em fila local e sincronizam depois.
-// Bloqueio/remoção pelo ADM vale na próxima sincronização do aparelho.
-const AUTH_REPO={owner:'joaocarlooffice-source',repo:'flv-operacao-dados'};
-const AUTH_USERS_PATH='data/usuarios.json';
-const AUTH_ACT_DIR='data/atividades';
-const AUTH_LS={token:'flv-auth-token',device:'flv-auth-device',session:'flv-auth-session',users:'flv-auth-users-cache',queue:'flv-auth-queue'};
-let authUser=null,authScreen='token',authMsg='',authBusy=false,authUsersDoc=null,
-    authAdminActs=null,authAdminLoading=false,authShowRequest=false,
-    authFlushTimer=null,authFlushing=false,authLastSync=0;
-
-function authLSGet(k,fb){try{let v=localStorage.getItem(k);return v==null?fb:JSON.parse(v)}catch(e){return fb}}
-function authLSSet(k,v){try{if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
-function authToken(){try{return localStorage.getItem(AUTH_LS.token)||''}catch(e){return ''}}
-function authDevice(){
- let d=authLSGet(AUTH_LS.device,null);
- if(!d||!d.id){d={id:'dev-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10),nome:''};authLSSet(AUTH_LS.device,d)}
- return d;
-}
-function authFirstName(){let n=(authUser&&authUser.nome)||'João';return String(n).trim().split(/\s+/)[0]||'João'}
-function authNormUser(u){return String(u||'').trim().toLowerCase().replace(/\s+/g,'')}
-function authB64Encode(str){let bytes=new TextEncoder().encode(str),bin='';bytes.forEach(b=>bin+=String.fromCharCode(b));return btoa(bin)}
-function authB64Decode(b64){let bin=atob(String(b64||'').replace(/\s/g,'')),bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return new TextDecoder().decode(bytes)}
-function authHex(bytes){return [...new Uint8Array(bytes)].map(b=>b.toString(16).padStart(2,'0')).join('')}
-function authUnhex(hex){let a=new Uint8Array(hex.length/2);for(let i=0;i<a.length;i++)a[i]=parseInt(hex.substr(i*2,2),16);return a}
-async function authHashPassword(senha,saltHex,iter){
- iter=iter||100000;
- let key=await crypto.subtle.importKey('raw',new TextEncoder().encode(String(senha)),'PBKDF2',false,['deriveBits']);
- let bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:authUnhex(saltHex),iterations:iter},key,256);
- return authHex(bits);
-}
-async function authMakeUser(nome,usuario,senha,papel,criadoPor){
- let salt=authHex(crypto.getRandomValues(new Uint8Array(16)));
- return {usuario:authNormUser(usuario),nome:String(nome).trim(),papel:papel==='adm'?'adm':'usuario',
-  salt,hash:await authHashPassword(senha,salt,100000),algo:'PBKDF2-SHA256',iter:100000,
-  ativo:true,criadoEm:new Date().toISOString(),criadoPor:criadoPor||''};
-}
-async function authCheckPassword(user,senha){
- if(!user||!user.salt||!user.hash)return false;
- let h=await authHashPassword(senha,user.salt,user.iter||100000);
- if(h.length!==user.hash.length)return false;
- let diff=0;for(let i=0;i<h.length;i++)diff|=h.charCodeAt(i)^user.hash.charCodeAt(i);
- return diff===0;
-}
-// --- GitHub Contents API (token do aparelho) ---
-async function authGh(path,opts){
- opts=opts||{};
- let r=await fetch('https://api.github.com/repos/'+AUTH_REPO.owner+'/'+AUTH_REPO.repo+path,{
-  method:opts.method||'GET',
-  headers:{'Authorization':'Bearer '+authToken(),'Accept':'application/vnd.github+json','Content-Type':'application/json'},
-  body:opts.body?JSON.stringify(opts.body):undefined,cache:'no-store'});
- let json=null;try{json=await r.json()}catch(e){}
- return {status:r.status,ok:r.ok,json};
-}
-async function authGhGetFile(path){
- let r=await authGh('/contents/'+path);
- if(r.status===404)return {exists:false,doc:null,sha:null};
- if(!r.ok)throw new Error('GitHub respondeu '+r.status+(r.status===401?' · token inválido ou vencido':r.status===403?' · sem permissão nesse repositório':''));
- return {exists:true,doc:JSON.parse(authB64Decode(r.json.content)),sha:r.json.sha};
-}
-async function authGhPutFile(path,obj,message,sha){
- let body={message,content:authB64Encode(JSON.stringify(obj,null,2)+'\n')};
- if(sha)body.sha=sha;
- let r=await authGh('/contents/'+path,{method:'PUT',body});
- if(!r.ok){let e=new Error('GitHub respondeu '+r.status+' ao gravar '+path);e.status=r.status;throw e}
- return r.json;
-}
-// --- Usuários: cache local + leitura fresca ---
-function authCacheUsers(doc){if(doc)authLSSet(AUTH_LS.users,{doc,em:Date.now()})}
-function authCachedUsers(){let c=authLSGet(AUTH_LS.users,null);return c&&c.doc?c.doc:null}
-function authUsersOf(doc){return doc&&Array.isArray(doc.usuarios)?doc.usuarios:[]}
-function authHasAdm(doc){return authUsersOf(doc).some(u=>u.papel==='adm'&&u.ativo!==false)}
-async function authFetchUsers(){
- // Retorna {doc,sha,exists,offline}. Sem internet, usa o cache do aparelho.
- try{
-  let f=await authGhGetFile(AUTH_USERS_PATH);
-  if(f.exists){authUsersDoc=f.doc;authCacheUsers(f.doc)}
-  return {doc:f.exists?f.doc:null,sha:f.sha,exists:f.exists,offline:false};
- }catch(e){
-  if(/GitHub respondeu/.test(e.message))throw e;
-  let cache=authCachedUsers();
-  if(cache){authUsersDoc=cache;return {doc:cache,sha:null,exists:true,offline:true}}
-  throw new Error('Sem internet e sem cache neste aparelho. O primeiro acesso precisa de internet.');
- }
-}
-// Grava usuarios.json relendo e reaplicando a mudança em caso de conflito
-// (outro aparelho do ADM gravou no meio): merge por reaplicação, sem perder.
-async function authMutateUsers(mutator,message){
- for(let tent=0;tent<4;tent++){
-  let f=await authGhGetFile(AUTH_USERS_PATH);
-  let doc=f.exists&&f.doc&&Array.isArray(f.doc.usuarios)?f.doc:{versao:1,usuarios:[]};
-  mutator(doc);
-  doc.atualizadoEm=new Date().toISOString();
-  try{
-   await authGhPutFile(AUTH_USERS_PATH,doc,message,f.sha);
-   authUsersDoc=doc;authCacheUsers(doc);return doc;
-  }catch(e){
-   if((e.status===409||e.status===422)&&tent<3)continue;
-   throw e;
-  }
- }
- throw new Error('Conflito ao gravar usuários, tente de novo');
-}
-// --- Atividades: fila local -> arquivo do próprio aparelho ---
-function authQueue(){let q=authLSGet(AUTH_LS.queue,[]);return Array.isArray(q)?q:[]}
-function logActivity(tipo,detalhe,immediate){
- try{
-  let dev=authDevice();
-  let rec={id:'at-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),
-   em:new Date().toISOString(),tipo,detalhe:String(detalhe||'').slice(0,300),
-   usuario:authUser?authUser.usuario:'',nome:authUser?authUser.nome:'',
-   aparelhoId:dev.id,aparelhoNome:dev.nome||''};
-  let q=authQueue();q.push(rec);if(q.length>500)q=q.slice(-500);
-  authLSSet(AUTH_LS.queue,q);
-  authScheduleFlush(immediate?1500:25000);
- }catch(e){}
-}
-function authScheduleFlush(ms){
- if(!authToken())return;
- clearTimeout(authFlushTimer);
- authFlushTimer=setTimeout(()=>{authFlushQueue().catch(()=>{})},ms==null?8000:ms);
-}
-async function authFlushQueue(){
- if(authFlushing||!authToken())return;
- let q=authQueue();if(!q.length)return;
- authFlushing=true;
- try{
-  let dev=authDevice(),path=AUTH_ACT_DIR+'/'+dev.id+'.json';
-  for(let tent=0;tent<4;tent++){
-   let f=await authGhGetFile(path);
-   let doc=f.exists&&f.doc&&Array.isArray(f.doc.atividades)?f.doc:{aparelho:{id:dev.id,nome:dev.nome||''},atividades:[]};
-   doc.aparelho={id:dev.id,nome:dev.nome||''};
-   let ids=new Set(doc.atividades.map(a=>a.id));
-   for(const rec of authQueue())if(!ids.has(rec.id))doc.atividades.push(rec);
-   doc.atividades.sort((a,b)=>String(a.em).localeCompare(String(b.em)));
-   if(doc.atividades.length>1000)doc.atividades=doc.atividades.slice(-1000);
-   doc.atualizadoEm=new Date().toISOString();
-   try{
-    await authGhPutFile(path,doc,'Atividades · '+(dev.nome||dev.id),f.sha);
-    let sent=new Set(doc.atividades.map(a=>a.id));
-    authLSSet(AUTH_LS.queue,authQueue().filter(a=>!sent.has(a.id)));
-    authLastSync=Date.now();
-    break;
-   }catch(e){
-    if((e.status===409||e.status===422)&&tent<3)continue;
-    throw e;
-   }
-  }
- }finally{authFlushing=false}
-}
-// Sincroniza: confere se o usuário da sessão continua existindo/ativo e
-// envia a fila. Bloqueio/remoção vale aqui, na próxima sincronização.
-async function authSync(){
- if(!authToken())return;
- try{
-  let f=await authFetchUsers();
-  if(authUser&&f.doc){
-   let u=authUsersOf(f.doc).find(x=>authNormUser(x.usuario)===authNormUser(authUser.usuario));
-   if(!u||u.ativo===false){
-    logActivity('tentativa-bloqueada',(!u?'Login removido pelo ADM':'Login bloqueado pelo ADM')+' · sessão encerrada na sincronização',true);
-    authUser=null;authLSSet(AUTH_LS.session,null);
-    authScreen='login';
-    authMsg=!u?'Seu login foi removido pelo administrador.':'Seu login foi bloqueado pelo administrador.';
-    page='home';render();
-   }else{
-    authUser={usuario:u.usuario,nome:u.nome,papel:u.papel};
-    authLSSet(AUTH_LS.session,{...authUser,em:Date.now()});
-   }
-  }
-  if(!authUser&&!authHasAdm(f.doc)&&!f.offline)authScreen='setup';
-  else if(!authUser&&authScreen==='setup'&&authHasAdm(f.doc))authScreen='login';
-  if(!authUser)render();
- }catch(e){/* offline: mantém sessão/cache, tenta depois */}
- authFlushQueue().catch(()=>{});
-}
-function authInit(){
- let dev=authDevice();
- if(!authToken()){authScreen='token';return}
- let sess=authLSGet(AUTH_LS.session,null),cache=authCachedUsers();
- if(cache)authUsersDoc=cache;
- if(sess&&sess.usuario){
-  // Entrada offline com a sessão já validada neste aparelho; a conferência
-  // de bloqueio/remoção acontece na sincronização logo em seguida.
-  let u=cache?authUsersOf(cache).find(x=>authNormUser(x.usuario)===authNormUser(sess.usuario)):null;
-  if(u&&u.ativo===false){authLSSet(AUTH_LS.session,null);authScreen='login';authMsg='Seu login foi bloqueado pelo administrador.'}
-  else{authUser={usuario:sess.usuario,nome:sess.nome||sess.usuario,papel:sess.papel||'usuario'};authScreen='login'}
- }else{
-  authScreen=cache&&!authHasAdm(cache)?'setup':'login';
- }
- setTimeout(()=>authSync(),600);
-}
-function authEnter(user){
- authUser={usuario:user.usuario,nome:user.nome,papel:user.papel};
- authLSSet(AUTH_LS.session,{...authUser,em:Date.now()});
- authMsg='';page='home';
- logActivity('login','Entrou no FLV',true);
- render();
-}
-async function authSaveToken(ev){
- ev.preventDefault();if(authBusy)return;
- let nome=($('#authDeviceName')?.value||'').trim();
- let token=($('#authTokenInput')?.value||'').trim();
- if(!nome)return authFail('Dê um nome a este aparelho, ex.: celular do João');
- if(!token)return authFail('Cole o token do GitHub deste aparelho');
- authBusy=true;authMsg='Conferindo o token no repositório privado…';render();
- try{
-  localStorage.setItem(AUTH_LS.token,token);
-  let r=await authGh('');
-  if(r.status===401)throw new Error('Token inválido ou vencido. Confira e cole de novo.');
-  if(r.status===404)throw new Error('Repositório '+AUTH_REPO.owner+'/'+AUTH_REPO.repo+' não encontrado com esse token. Crie o repositório privado com esse nome e gere o token só para ele.');
-  if(!r.ok)throw new Error('GitHub respondeu '+r.status+'. Confira o token e a permissão Contents.');
-  if(r.json&&r.json.private===false)throw new Error('Esse repositório está PÚBLICO. Ele precisa ser privado para guardar os logins.');
-  let dev=authDevice();dev.nome=nome;authLSSet(AUTH_LS.device,dev);
-  authBusy=false;authMsg='';
-  let f=await authFetchUsers().catch(e=>({doc:null,offline:false,err:e}));
-  authScreen=authHasAdm(f.doc)?'login':'setup';
-  render();
- }catch(e){
-  try{localStorage.removeItem(AUTH_LS.token)}catch(_){}
-  authBusy=false;authFail(e.message||'Não foi possível validar o token');
- }
-}
-async function authSetup(ev){
- ev.preventDefault();if(authBusy)return;
- let nome=($('#authAdmName')?.value||'').trim(),usuario=authNormUser($('#authAdmUser')?.value),
-     senha=$('#authAdmPass')?.value||'',conf=$('#authAdmPass2')?.value||'';
- if(!nome)return authFail('Informe seu nome');
- if(!/^[a-z0-9._-]{3,30}$/.test(usuario))return authFail('Usuário: 3 a 30 letras/números, sem espaço');
- if(senha.length<6)return authFail('Senha com pelo menos 6 caracteres');
- if(senha!==conf)return authFail('As senhas não conferem');
- authBusy=true;authMsg='Criando o ADM principal no repositório privado…';render();
- try{
-  let novo=await authMakeUser(nome,usuario,senha,'adm','primeiro-acesso');
-  await authMutateUsers(doc=>{
-   if(authHasAdm(doc))throw new Error('Já existe um ADM principal. Entre com o login dele.');
-   if(authUsersOf(doc).some(u=>authNormUser(u.usuario)===usuario))throw new Error('Esse usuário já existe');
-   doc.usuarios.push(novo);
-  },'Login · ADM principal criado ('+usuario+')');
-  authBusy=false;
-  authEnter(novo);
-  toast('ADM principal criado. Você já está dentro, '+authFirstName());
- }catch(e){authBusy=false;authFail(e.message)}
-}
-async function authLogin(ev){
- ev.preventDefault();if(authBusy)return;
- let usuario=authNormUser($('#authUser')?.value),senha=$('#authPass')?.value||'';
- if(!usuario||!senha)return authFail('Informe usuário e senha');
- authBusy=true;authMsg='Conferindo…';render();
- try{
-  let f=await authFetchUsers();
-  if(!authHasAdm(f.doc)&&!f.offline){authBusy=false;authScreen='setup';authMsg='Ainda não há ADM principal. Crie o seu login de administrador.';render();return}
-  let u=authUsersOf(f.doc).find(x=>authNormUser(x.usuario)===usuario);
-  if(u&&u.ativo===false){
-   authBusy=false;
-   authUser=null;logActivity('tentativa-bloqueada','Tentou entrar com login bloqueado: '+usuario,true);
-   return authFail('Este login foi bloqueado pelo administrador.');
-  }
-  if(!u||!(await authCheckPassword(u,senha))){
-   authBusy=false;
-   logActivity('login-falhou','Usuário ou senha incorretos: '+usuario,true);
-   return authFail('Usuário ou senha incorretos.');
-  }
-  authBusy=false;
-  authEnter(u);
- }catch(e){authBusy=false;authFail(e.message)}
-}
-async function authRequestAccess(ev){
- ev.preventDefault();if(authBusy)return;
- let nome=($('#authReqName')?.value||'').trim();
- if(!nome)return authFail('Informe seu nome para pedir acesso');
- logActivity('solicitou-acesso',nome+' pediu acesso neste aparelho',true);
- authShowRequest=false;
- authMsg='Pedido registrado. O administrador (João) cria seu login e te passa usuário e senha.';
- render();
-}
-function authFail(msg){authMsg=msg;render()}
-function authLogout(){
- if(authUser)logActivity('logout','Saiu do FLV',true);
- authUser=null;authLSSet(AUTH_LS.session,null);authScreen='login';authMsg='Você saiu. Entre de novo para continuar.';
- page='home';closeModal();render();
- authScheduleFlush(800);
-}
-function authForgetToken(){
- if(!confirm('Remover o token deste aparelho? Para entrar de novo será preciso colar o token outra vez. Os dados da contagem não são apagados.'))return;
- authUser=null;authLSSet(AUTH_LS.session,null);
- try{localStorage.removeItem(AUTH_LS.token)}catch(e){}
- authScreen='token';authMsg='Token removido deste aparelho.';page='home';closeModal();render();
-}
-// --- Painel do ADM ---
-function authIsAdm(){return !!(authUser&&authUser.papel==='adm')}
-async function authAdminRefresh(){
- if(!authIsAdm()||authAdminLoading)return;
- authAdminLoading=true;render();
- try{
-  await authFetchUsers();
-  let r=await authGh('/contents/'+AUTH_ACT_DIR);
-  let files=r.ok&&Array.isArray(r.json)?r.json.filter(x=>x.type==='file'&&/\.json$/.test(x.name)):[];
-  let acts=[];
-  for(const file of files.slice(0,60)){
-   try{
-    let f=await authGhGetFile(AUTH_ACT_DIR+'/'+file.name);
-    if(f.exists&&f.doc&&Array.isArray(f.doc.atividades))
-     for(const a of f.doc.atividades)acts.push({...a,aparelhoNome:a.aparelhoNome||f.doc.aparelho?.nome||file.name.replace(/\.json$/,'')});
-   }catch(e){}
-  }
-  acts.sort((a,b)=>String(b.em).localeCompare(String(a.em)));
-  authAdminActs=acts.slice(0,200);
- }catch(e){toast('Não foi possível atualizar: '+e.message)}
- authAdminLoading=false;render();
-}
-async function authAdminAction(mutator,message,okMsg){
- if(authBusy)return;authBusy=true;render();
- try{await authMutateUsers(mutator,message);toast(okMsg)}
- catch(e){toast(e.message)}
- authBusy=false;render();
-}
-async function authCreateUser(ev){
- ev.preventDefault();if(authBusy)return;
- let nome=($('#admNewName')?.value||'').trim(),usuario=authNormUser($('#admNewUser')?.value),
-     senha=$('#admNewPass')?.value||'',papel=$('#admNewRole')?.value||'usuario';
- if(!nome)return toast('Informe o nome da pessoa');
- if(!/^[a-z0-9._-]{3,30}$/.test(usuario))return toast('Usuário: 3 a 30 letras/números, sem espaço');
- if(senha.length<6)return toast('Senha inicial com pelo menos 6 caracteres');
- let novo=await authMakeUser(nome,usuario,senha,papel,authUser.usuario);
- await authAdminAction(doc=>{
-  if(authUsersOf(doc).some(u=>authNormUser(u.usuario)===usuario))throw new Error('Esse usuário já existe');
-  doc.usuarios.push(novo);
- },'Login · criado '+usuario+' por '+authUser.usuario,'Login criado: '+usuario);
- logActivity('adm-criou-login',usuario+' ('+nome+')',true);
-}
-function authToggleUser(usuario){
- let u=authUsersOf(authUsersDoc).find(x=>x.usuario===usuario);if(!u)return;
- if(usuario===authUser.usuario)return toast('Você não pode bloquear o seu próprio login');
- let bloquear=u.ativo!==false;
- if(bloquear&&u.papel==='adm'&&authUsersOf(authUsersDoc).filter(x=>x.papel==='adm'&&x.ativo!==false).length<=1)
-  return toast('É o único ADM ativo. Crie outro ADM antes de bloquear.');
- if(!confirm((bloquear?'Bloquear':'Desbloquear')+' o login '+usuario+'?'+(bloquear?' Vale na próxima sincronização do aparelho dele.':'')))return;
- authAdminAction(doc=>{
-  let x=authUsersOf(doc).find(y=>y.usuario===usuario);if(!x)throw new Error('Usuário não encontrado');
-  x.ativo=!bloquear;
- },'Login · '+(bloquear?'bloqueado ':'desbloqueado ')+usuario+' por '+authUser.usuario,
-   bloquear?'Login bloqueado: '+usuario:'Login desbloqueado: '+usuario);
- logActivity(bloquear?'adm-bloqueou-login':'adm-desbloqueou-login',usuario,true);
-}
-function authRemoveUser(usuario){
- if(usuario===authUser.usuario)return toast('Você não pode remover o seu próprio login');
- let u=authUsersOf(authUsersDoc).find(x=>x.usuario===usuario);if(!u)return;
- if(u.papel==='adm'&&authUsersOf(authUsersDoc).filter(x=>x.papel==='adm').length<=1)
-  return toast('É o único ADM. Crie outro ADM antes de remover.');
- if(!confirm('Remover o login '+usuario+' de vez? Vale na próxima sincronização do aparelho dele.'))return;
- authAdminAction(doc=>{
-  doc.usuarios=authUsersOf(doc).filter(x=>x.usuario!==usuario);
- },'Login · removido '+usuario+' por '+authUser.usuario,'Login removido: '+usuario);
- logActivity('adm-removeu-login',usuario,true);
-}
-async function authResetPassword(usuario){
- let senha=prompt('Nova senha para '+usuario+' (mínimo 6 caracteres):');
- if(senha==null)return;
- if(senha.length<6)return toast('Senha com pelo menos 6 caracteres');
- let salt=authHex(crypto.getRandomValues(new Uint8Array(16)));
- let hash=await authHashPassword(senha,salt,100000);
- await authAdminAction(doc=>{
-  let x=authUsersOf(doc).find(y=>y.usuario===usuario);if(!x)throw new Error('Usuário não encontrado');
-  x.salt=salt;x.hash=hash;x.algo='PBKDF2-SHA256';x.iter=100000;
- },'Login · senha redefinida '+usuario+' por '+authUser.usuario,'Senha redefinida: '+usuario);
- logActivity('adm-redefiniu-senha',usuario,true);
-}
-const AUTH_ACT_LABEL={'login':'Entrou','logout':'Saiu','login-falhou':'Login falhou','tentativa-bloqueada':'Tentativa bloqueada',
- 'solicitou-acesso':'Pediu acesso','contagem':'Contagem','pedido':'Pedido','deposito-pegou':'Pegou no depósito',
- 'deposito-lista':'Lista do depósito','contagem-fechada':'Fechou contagem','adm-criou-login':'ADM criou login',
- 'adm-bloqueou-login':'ADM bloqueou login','adm-desbloqueou-login':'ADM desbloqueou login',
- 'adm-removeu-login':'ADM removeu login','adm-redefiniu-senha':'ADM redefiniu senha'};
-function renderAdmin(){
- if(!authIsAdm())return `<div class="empty"><strong>Só o administrador</strong>Esta área é só para o ADM principal.</div>`;
- let users=authUsersOf(authUsersDoc);
- let acts=authAdminActs;
- return `<div class="panel"><div class="sectionlabel" style="margin-top:0">USUÁRIOS (${users.length})</div>
-  <p class="small muted">Você inclui, bloqueia e remove logins. Bloqueio e remoção valem na <strong>próxima sincronização</strong> do aparelho da pessoa (quando ela abrir o app com internet).</p>
-  ${users.length?users.map(u=>`<div class="row between" style="padding:10px 0;border-bottom:1px solid var(--line)">
-    <div style="min-width:0"><strong>${esc(u.nome)}</strong> <span class="tiny muted">@${esc(u.usuario)} · ${u.papel==='adm'?'ADM':'usuário'}${u.ativo===false?' · BLOQUEADO':''}</span>
-    <div class="tiny muted">criado ${u.criadoEm?datefmt(u.criadoEm):''}${u.criadoPor?' por '+esc(u.criadoPor):''}</div></div>
-    <div class="row" style="flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
-     <button class="outline" onclick="authResetPassword('${esc(u.usuario)}')">Nova senha</button>
-     <button class="outline" onclick="authToggleUser('${esc(u.usuario)}')">${u.ativo===false?'Desbloquear':'Bloquear'}</button>
-     <button class="dangerbtn" onclick="authRemoveUser('${esc(u.usuario)}')">Remover</button>
-    </div></div>`).join(''):'<div class="empty">Nenhum usuário carregado ainda. Toque em Atualizar.</div>'}
- </div>
- <form class="panel" onsubmit="authCreateUser(event)" style="margin-top:12px">
-  <div class="sectionlabel" style="margin-top:0">CRIAR LOGIN</div>
-  <div class="field"><label>Nome da pessoa</label><input id="admNewName" autocomplete="off" placeholder="Ex.: Carlos do depósito"></div>
-  <div class="field"><label>Usuário</label><input id="admNewUser" autocomplete="off" autocapitalize="none" placeholder="ex.: carlos.deposito"></div>
-  <div class="field"><label>Senha inicial</label><input id="admNewPass" type="text" autocomplete="off" placeholder="mínimo 6 caracteres"></div>
-  <div class="field"><label>Papel</label><select id="admNewRole"><option value="usuario">Usuário comum</option><option value="adm">Administrador</option></select></div>
-  <button class="primary full" ${authBusy?'disabled':''}>${authBusy?'Gravando…':'Criar login'}</button>
-  <p class="tiny muted" style="margin-top:9px">Passe usuário e senha para a pessoa. No aparelho dela, primeiro cola o token do repositório privado (um por aparelho, se possível) e depois entra com esse login.</p>
- </form>
- <div class="panel" style="margin-top:12px">
-  <div class="row between"><div class="sectionlabel" style="margin:0">ATIVIDADES DOS APARELHOS</div>
-  <button class="outline" onclick="authAdminRefresh()" ${authAdminLoading?'disabled':''}>${authAdminLoading?'Atualizando…':'Atualizar'}</button></div>
-  ${acts==null?'<p class="small muted" style="margin-top:10px">Toque em Atualizar para buscar as atividades de todos os aparelhos no repositório privado.</p>'
-   :acts.length?acts.map(a=>`<div style="padding:9px 0;border-bottom:1px solid var(--line)">
-     <div class="row between"><strong class="small">${esc(AUTH_ACT_LABEL[a.tipo]||a.tipo)}</strong><span class="tiny muted">${a.em?datefmt(a.em):''}</span></div>
-     <div class="small muted">${esc(a.nome||a.usuario||'sem login')}${a.aparelhoNome?' · '+esc(a.aparelhoNome):''}${a.detalhe?' — '+esc(a.detalhe):''}</div></div>`).join('')
-   :'<div class="empty" style="margin-top:10px">Nenhuma atividade registrada ainda.</div>'}
- </div>`;
-}
-function authSettingsSection(){
- let dev=authDevice(),q=authQueue().length;
- return `<div class="panel" style="margin-bottom:12px"><div class="sectionlabel" style="margin-top:0">CONTA NESTE APARELHO</div>
-  <p class="small muted">Logado como <strong>${esc(authUser?authUser.nome:'—')}</strong>${authUser?' (@'+esc(authUser.usuario)+(authUser.papel==='adm'?' · ADM':'')+')':''}<br>
-  Aparelho: ${esc(dev.nome||'sem nome')}<br>
-  Atividades aguardando envio: ${q}${authLastSync?' · último envio '+datefmt(new Date(authLastSync).toISOString()):''}</p>
-  <div class="actions">
-   ${authIsAdm()?`<button class="primary btnlabel" onclick="setPage('admin')">${ico('settings','sm')}<span>Usuários e atividades</span></button>`:''}
-   <button class="outline btnlabel" onclick="authSync().then(()=>{toast('Sincronizado com o repositório privado');render()})">${ico('check','sm')}<span>Sincronizar agora</span></button>
-   <button class="outline btnlabel" onclick="authLogout()">${ico('close','sm')}<span>Sair</span></button>
-   <button class="dangerbtn" onclick="authForgetToken()">Remover token deste aparelho</button>
-  </div>
-  <p class="tiny muted">O token fica só neste aparelho e não entra no backup. Quem tem o token consegue ler/escrever o repositório privado direto no GitHub: use um token por aparelho, só desse repositório, e revogue no GitHub se um aparelho sair da equipe.</p>
- </div>`;
-}
-// --- Telas de entrada (token / criar ADM / login) ---
-function renderAuth(){
- let dev=authDevice();
- let head=`<header class="home-head" style="padding-bottom:34px"><div class="home-head-in">
-  <div class="home-brand"><div class="home-logo">${ico('box')}</div>
-   <div><div class="hb-eyebrow">FLV Operação</div><div class="hb-name">Hortifrúti</div></div></div>
-  <div class="home-greet">${authScreen==='token'?'Conectar este aparelho':authScreen==='setup'?'Criar o ADM principal':'Entrar no FLV'}</div>
-  <div class="home-date">${dev.nome?'Aparelho: '+esc(dev.nome)+' · ':''}login pelo repositório privado</div>
- </div></header>`;
- let msg=authMsg?`<div class="notice" style="margin-bottom:12px">${esc(authMsg)}</div>`:'';
- let body='';
- if(authScreen==='token'){
-  body=`<form class="panel" onsubmit="authSaveToken(event)">
-   <p class="small muted" style="margin-top:0">Este aparelho ainda não está conectado. Cole o <strong>token do GitHub</strong> criado só para o repositório privado <strong>${AUTH_REPO.owner}/${AUTH_REPO.repo}</strong> (Settings → Developer settings → Fine-grained tokens → só esse repositório → Contents: Read and write).</p>
-   <div class="field"><label>Nome deste aparelho</label><input id="authDeviceName" value="${esc(dev.nome||'')}" placeholder="Ex.: celular do João" autocomplete="off"></div>
-   <div class="field"><label>Token do GitHub (fica só neste aparelho)</label><input id="authTokenInput" type="password" placeholder="github_pat_..." autocomplete="off"></div>
-   <button class="primary full" ${authBusy?'disabled':''}>${authBusy?'Conferindo…':'Conectar aparelho'}</button>
-   <p class="tiny muted" style="margin-top:10px">Nunca mande o token no chat. Um token por aparelho, se possível: se um aparelho sair da equipe, revogue só o token dele no GitHub.</p>
-  </form>`;
- }else if(authScreen==='setup'){
-  body=`<form class="panel" onsubmit="authSetup(event)">
-   <p class="small muted" style="margin-top:0">Ainda não há administrador. Crie agora o login do <strong>ADM principal</strong> (você, João): é ele que inclui, bloqueia e remove os outros logins e vê as atividades.</p>
-   <div class="field"><label>Seu nome</label><input id="authAdmName" placeholder="Ex.: João Carlo" autocomplete="name"></div>
-   <div class="field"><label>Usuário</label><input id="authAdmUser" placeholder="ex.: joao.carlo" autocomplete="username" autocapitalize="none"></div>
-   <div class="field"><label>Senha</label><input id="authAdmPass" type="password" autocomplete="new-password"></div>
-   <div class="field"><label>Repita a senha</label><input id="authAdmPass2" type="password" autocomplete="new-password"></div>
-   <button class="primary full" ${authBusy?'disabled':''}>${authBusy?'Criando…':'Criar ADM e entrar'}</button>
-   <p class="tiny muted" style="margin-top:10px">A senha não fica escrita no repositório: só um hash com salt (PBKDF2). Guarde a senha, ela não pode ser recuperada, só redefinida por outro ADM.</p>
-  </form>`;
- }else{
-  body=`<form class="panel" onsubmit="authLogin(event)">
-   <div class="field"><label>Usuário</label><input id="authUser" autocomplete="username" autocapitalize="none" placeholder="seu usuário"></div>
-   <div class="field"><label>Senha</label><input id="authPass" type="password" autocomplete="current-password" placeholder="sua senha"></div>
-   <button class="primary full" ${authBusy?'disabled':''}>${authBusy?'Conferindo…':'Entrar'}</button>
-   <p class="tiny muted" style="margin-top:10px">Sem internet, entra com o último login válido deste aparelho. Bloqueio ou remoção pelo ADM vale na próxima sincronização.</p>
-  </form>
-  ${authShowRequest?`<form class="panel" style="margin-top:12px" onsubmit="authRequestAccess(event)">
-   <div class="field"><label>Seu nome</label><input id="authReqName" placeholder="Quem está pedindo acesso?" autocomplete="name"></div>
-   <button class="primary full">Registrar pedido de acesso</button>
-   <button type="button" class="outline full" style="margin-top:8px" onclick="authShowRequest=false;render()">Cancelar</button>
-  </form>`:`<button class="outline full" style="margin-top:12px" onclick="authShowRequest=true;render()">Não tenho login · pedir acesso ao ADM</button>`}
-  <button class="outline full" style="margin-top:8px" onclick="authForgetToken()">Trocar o token deste aparelho</button>`;
- }
- return `<div class="home">${head}<div class="home-body" style="padding-top:18px">${msg}${body}
-  <div class="home-foot">FLV Operação · v4.10.0 · dados da contagem salvos neste aparelho</div></div></div>`;
-}
-window.addEventListener('online',()=>{authSync()});
-// ===== LOGIN FLV (repositório privado) FIM =====
-
 async function boot(){
- try{authInit()}catch(e){console.warn('auth',e)}
  try{render()}catch(e){showStartupError(e);return}   // interface aparece na hora; dados chegam em seguida
  let loadErr=null;
  try{await storeOpen();let saved=await dbGet();if(saved&&Array.isArray(saved.products))state=normalizeState(saved);else{try{let ls=JSON.parse(localStorage.getItem(LS_KEY));if(ls&&Array.isArray(ls.products)){state=normalizeState(ls);setTimeout(()=>toast('Dados recuperados do armazenamento alternativo'),400)}}catch(_){}}}
  catch(e){loadErr=e;db=null;try{let ls=JSON.parse(localStorage.getItem(LS_KEY));if(ls&&Array.isArray(ls.products))state=normalizeState(ls)}catch(_){}console.warn('IndexedDB indisponível',e)}
  bootReady=true;document.body.classList.remove('booting');
  try{let qp=new URLSearchParams(location.search),spoken=qp.get('voz')||qp.get('texto');
-  if(spoken&&authUser){history.replaceState(null,'',location.pathname);page='stock';setTimeout(()=>handleVoice(spoken),350)}
+  if(spoken){history.replaceState(null,'',location.pathname);page='stock';setTimeout(()=>handleVoice(spoken),350)}
   // Retorno do Scanner AR: abre direto no Balanco, na sessao de hoje,
   // com volume/kg/altura preenchidos no item do produto.
-  let querBalanco=authUser&&(qp.get('aba')==='balanco'||location.hash==='#balanco'||qp.has('volume'));
+  let querBalanco=qp.get('aba')==='balanco'||location.hash==='#balanco'||qp.has('volume');
   if(querBalanco){
    let vol=num(qp.get('volume')),kg=num(qp.get('kg')),alt=num(qp.get('altura')),prod=qp.get('produto')||'';
    history.replaceState(null,'',location.pathname);
@@ -2468,7 +1986,7 @@ async function boot(){
  if(loadErr)setTimeout(()=>toast('Banco local indisponível: usando armazenamento alternativo. Faça backups.'),500);
  try{navigator.storage?.persist?.()}catch(_){}
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden){persistNow();authScheduleFlush(300);return}authSync();try{ensureDay();render();if(voiceActive){if(page==='pickup'&&pickupVoiceMode==='check')requestPickupWakeLock();startVoiceRecognition()}}catch(e){console.error(e)}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){persistNow();return}try{ensureDay();render();if(voiceActive){if(page==='pickup'&&pickupVoiceMode==='check')requestPickupWakeLock();startVoiceRecognition()}}catch(e){console.error(e)}});
 window.addEventListener('pagehide',()=>{persistNow()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#portal').innerHTML)closeModal()});
 setInterval(()=>{if(bootReady&&state.lastDate!==today()&&!modal){try{render()}catch(e){}}},60000);
