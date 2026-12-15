@@ -77,11 +77,12 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private val depthRejectStreak = IntArray(gridX * gridY)
     private val depthLocked = BooleanArray(gridX * gridY) // estavel (nao congelado)
     // v1.7 (performance): a MEDICAO continua na grade 48x48 acima. So o
-    // desenho usa 32x32 celulas (33x33 vertices), reconstruido no maximo a
+    // desenho usa poligonos maiores, 24x24 celulas (25x25 vertices,
+    // ~3,8 cm por celula na banca de 0,91 m), reconstruido no maximo a
     // cada 125 ms numa thread de fundo, com double-buffer e buffers GL
     // pre-alocados. A camera continua desenhando a cada frame.
-    private val renderGridX = 32
-    private val renderGridY = 32
+    private val renderGridX = 24
+    private val renderGridY = 24
     private val renderVertsX = renderGridX + 1
     private val renderVertsY = renderGridY + 1
     private val meshUpdateIntervalNs = 125_000_000L
@@ -478,7 +479,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         colors[offset + 2] = colorStopB[i] + (colorStopB[i + 1] - colorStopB[i]) * t
         colors[offset + 3] = if (locked) 0.90f else 0.45f
     }
-    // Constroi a malha DESENHADA (32x32) a partir da grade de medicao
+    // Constroi a malha DESENHADA (24x24, poligonos maiores) a partir da grade de medicao
     // 48x48, na thread de fundo. Triangulo so entra se os 3 vertices estao
     // dentro da banca e com altura lida (mesmo clip da v1.6).
     private fun buildMeshData(data: MeshData, pts: List<FloatArray>,
