@@ -119,8 +119,8 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         if (r == null) { Toast.makeText(this, "Marque os 4 cantos e gire em volta para mapear o relevo (ou toque 3 pontos da pilha)", Toast.LENGTH_LONG).show(); return }
         val kg = r.first * density
         val url = "https://joaocarlooffice-source.github.io/FLV-OPERA-O-/" +
-            "?volume=${"%.3f".format(Locale.US, r.first)}&kg=${"%.1f".format(Locale.US, kg)}&altura=${"%.2f".format(Locale.US, r.second)}&pico=${"%.2f".format(Locale.US, r.third)}" +
-            if (product.isNotEmpty()) "&produto=${Uri.encode(product)}" else ""
+            "?aba=balanco&abrirSessao=1&volume=${"%.3f".format(Locale.US, r.first)}&kg=${"%.1f".format(Locale.US, kg)}&altura=${"%.2f".format(Locale.US, r.second)}&pico=${"%.2f".format(Locale.US, r.third)}" +
+            (if (product.isNotEmpty()) "&produto=${Uri.encode(product)}" else "") + "#balanco"
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 
@@ -275,7 +275,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                         val d = sub(pw, o)
                         val gu = dot(d, ex) / lenX; val gv = dot(d, ez) / lenZ
                         val h = dot(d, up)
-                        if (gu in 0.0..1.0 && gv in 0.0..1.0 && h > -0.02 && h < 1.2) {
+                        if (gu in 0.0..1.0 && gv in 0.0..1.0 && h in 0.0..0.60) {
                             val gx = min(gridX - 1, (gu * gridX).toInt()); val gy = min(gridY - 1, (gv * gridY).toInt())
                             val cell = gy * gridX + gx
                             val hf = max(0f, h.toFloat())
@@ -302,14 +302,22 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private fun baseFrame(c: List<FloatArray>): BaseFrame? {
         val cx = c.map { it[0] }.average(); val cz = c.map { it[2] }.average()
         val sorted = c.sortedBy { kotlin.math.atan2((it[2] - cz).toDouble(), (it[0] - cx).toDouble()) }
-        val o = sorted[0]
-        val ex = norm(sub(sorted[1], o)); val ez0 = norm(sub(sorted[3], o))
-        val lenX = (dist(sorted[1], o) + dist(sorted[2], sorted[3])) / 2
-        val lenZ = (dist(sorted[3], o) + dist(sorted[2], sorted[1])) / 2
-        if (lenX < 0.05 || lenZ < 0.05) return null
-        var up = norm(cross(ex, ez0))
-        if (up[1] < 0) up = floatArrayOf(-up[0], -up[1], -up[2]) // altura positiva para cima, sempre
+        // Plano perfeitamente HORIZONTAL (nivelado com a gravidade): a cuba e
+        // rasa, ~4 cm da borda interna ao fundo. A altura de referencia e a
+        // media dos 4 toques menos 0,04 m, entao um toque na ponta de uma
+        // fruta nao inclina o plano nem faz o ponto voar.
+        val avgY = c.map { it[1] }.average().toFloat()
+        val o = floatArrayOf(sorted[0][0], avgY - 0.04f, sorted[0][2])
+        val ex = norm(floatArrayOf(sorted[1][0] - o[0], 0f, sorted[1][2] - o[2]))
+        val up = floatArrayOf(0f, 1f, 0f)
         val ez = norm(cross(up, ex))
+        fun hDist(a: FloatArray, b: FloatArray): Double {
+            val dx = (a[0] - b[0]).toDouble(); val dz = (a[2] - b[2]).toDouble()
+            return sqrt(dx * dx + dz * dz)
+        }
+        val lenX = (hDist(sorted[1], sorted[0]) + hDist(sorted[2], sorted[3])) / 2
+        val lenZ = (hDist(sorted[3], sorted[0]) + hDist(sorted[2], sorted[1])) / 2
+        if (lenX < 0.05 || lenZ < 0.05) return null
         return BaseFrame(o, ex, ez, up, lenX, lenZ)
     }
 
@@ -385,7 +393,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         val (o, ex, ez, up, lenX, lenZ) = base
         val samples = pts.drop(4).map { p ->
             val d = sub(p, o)
-            Triple(dot(d, ex) / lenX, dot(d, ez) / lenZ, max(0.0, dot(d, up)))
+            Triple(dot(d, ex) / lenX, dot(d, ez) / lenZ, dot(d, up).coerceIn(0.0, 0.60))
         }.toMutableList()
         listOf(0.0 to 0.0, 1.0 to 0.0, 1.0 to 1.0, 0.0 to 1.0, 0.5 to 0.0, 0.5 to 1.0, 0.0 to 0.5, 1.0 to 0.5)
             .forEach { samples.add(Triple(it.first, it.second, 0.0)) }
