@@ -328,7 +328,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                     val t = h.trackable
                     t !is InstantPlacementPoint &&
                     t.trackingState == TrackingState.TRACKING &&
-                    (t !is Plane || h.isPoseInPolygon()) &&
+                    (t !is Plane || t.isPoseInPolygon(h.hitPose)) &&
                     dist(h.hitPose.translation, camPos) in 0.25..3.5
                 }
                 .minByOrNull { h ->
