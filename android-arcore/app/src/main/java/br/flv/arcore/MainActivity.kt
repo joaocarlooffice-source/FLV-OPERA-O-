@@ -45,7 +45,7 @@ import kotlin.math.sqrt
 import java.util.EnumSet
 import java.util.Locale
 
-// FLV Scanner AR v1.4: relevo AO VIVO desde o 1o ponto, recortado (clip)
+// FLV Scanner AR v1.5: relevo AO VIVO desde o 1o ponto, recortado (clip)
 // pelo poligono dos cantos da banca. 1 ponto = marcador, 2 = linha,
 // 3 = triangulo ja com relevo dentro, 4 = quadrilatero completo.
 // Nenhum triangulo da malha sai do poligono (nada sobre corredor/vizinha).
@@ -91,11 +91,21 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Aponte para a banca e mova devagar para o ARCore mapear.\nToque nos cantos da cuba: o relevo nasce ao vivo a cada ponto."
+            text = "Scanner v1.5 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nMova devagar: o relevo nasce ao vivo a cada ponto, em cima do produto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
         root.addView(status, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
+        // de qual APK esta rodando no aparelho.
+        val versionBadge = TextView(this).apply {
+            text = "Scanner v1.5"
+            setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
+            setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
+        }
+        root.addView(versionBadge, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, 24, 170)
+        })
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val clear = Button(this).apply { text = "Limpar"; setOnClickListener { clearPoints() } }
         val undo = Button(this).apply { text = "Desfazer ponto"; setOnClickListener { undoPoint() } }
@@ -122,7 +132,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         synchronized(anchors) { anchors.forEach { it.detach() }; anchors.clear() }
         centerAnchor?.detach(); centerAnchor = null
         resetDepth(); lastResult = null
-        status.text = "Pontos limpos. Toque nos 4 cantos da borda interna."
+        status.text = "Pontos limpos. Toque nos 4 cantos da BORDA da cuba, não no produto."
     }
     private fun undoPoint() {
         val total = synchronized(anchors) {
@@ -256,10 +266,14 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         val pCol = GLES20.glGetUniformLocation(ptProgram, "uColor")
         GLES20.glUniformMatrix4fv(pMvp, 1, false, mvpM, 0)
         synchronized(anchors) {
+            val cornerPts = anchors.map { it.pose.translation }
+            val snapY = if (cornerPts.size >= 2) rimY(cornerPts) else null
             anchors.forEachIndexed { i, a ->
                 if (a.trackingState != TrackingState.TRACKING) return@forEachIndexed
                 val t = a.pose.translation
-                val buf = floatBufferOf(t[0], t[1], t[2])
+                // canto desenhado no nivel da borda (snap), nao flutuando no monte
+                val drawY = if (i < 4 && snapY != null) snapY else t[1]
+                val buf = floatBufferOf(t[0], drawY, t[2])
                 GLES20.glEnableVertexAttribArray(pPos)
                 GLES20.glVertexAttribPointer(pPos, 3, GLES20.GL_FLOAT, false, 0, buf)
                 if (i < 4) GLES20.glUniform4f(pCol, 0.13f, 0.77f, 0.37f, 1f)
@@ -300,7 +314,24 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             }
             if (n >= 3) out[i] = sum / n // micro-buraco cercado: media das vizinhas
         }
-        return out
+        // Anti-flutuacao: celula muito acima das vizinhas e ruido de depth
+        // (lençol voando sobre o produto) — limita a vizinhanca + 12 cm.
+        val clamped = out.copyOf()
+        for (y in 0 until gridY) for (x in 0 until gridX) {
+            val i = y * gridX + x
+            if (!mask[i] || out[i] < 0f) continue
+            val nb = mutableListOf<Float>()
+            for ((dx, dy) in listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)) {
+                val nx = x + dx; val ny = y + dy
+                if (nx in 0 until gridX && ny in 0 until gridY && mask[ny * gridX + nx] &&
+                    out[ny * gridX + nx] >= 0f) nb.add(out[ny * gridX + nx])
+            }
+            if (nb.size >= 3) {
+                val med = nb.sorted()[nb.size / 2]
+                if (clamped[i] > med + 0.12f) clamped[i] = med + 0.12f
+            }
+        }
+        return clamped
     }
     // Gradiente continuo p/ banca real (0-45 cm), SEM branco saturando:
     // marrom -> oliva -> verde -> verde-amarelo -> amarelo -> laranja -> vermelho.
@@ -332,7 +363,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private fun drawPolygon(pts: List<FloatArray>) {
         if (pts.size < 2) return
         val poly = orderedPolygon(pts)
-        val baseY = pts.take(min(4, pts.size)).map { it[1] }.average().toFloat() - 0.04f
+        val baseY = rimY(pts) - 0.04f
         val ring = poly.map { floatArrayOf(it[0], baseY + 0.006f, it[2]) }
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -537,13 +568,19 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             return inside
         }
     }
+    // Nivel da borda da cuba: 2o canto mais baixo (robusto se um toque cair
+    // em cima do monte e subir a media, ou baixo demais na lateral).
+    private fun rimY(pts: List<FloatArray>): Float {
+        val ys = pts.take(min(4, pts.size)).map { it[1] }.sorted()
+        return if (ys.size >= 4) ys[1] else ys.first()
+    }
     private fun polygonFrame(pts: List<FloatArray>): PolyFrame? {
         if (pts.size < 3) return null
         val poly = orderedPolygon(pts)
-        // Plano perfeitamente HORIZONTAL (gravidade): referencia = media dos
-        // toques - 0,04 m (cuba rasa). Toque em fruta nao inclina o plano.
-        val avgY = poly.map { it[1] }.average().toFloat()
-        val o = floatArrayOf(poly[0][0], avgY - 0.04f, poly[0][2])
+        // Plano HORIZONTAL assentado na cuba: borda (rimY robusto) - 0,04 m
+        // (fundo da cuba rasa). Toque em cima do monte nao levanta a base,
+        // entao o relevo assenta EM CIMA do produto, sem flutuar.
+        val o = floatArrayOf(poly[0][0], rimY(poly) - 0.04f, poly[0][2])
         val ex = norm(floatArrayOf(poly[1][0] - poly[0][0], 0f, poly[1][2] - poly[0][2]))
         val up = floatArrayOf(0f, 1f, 0f)
         // CORRECAO v1.4: ez apontando PARA DENTRO do poligono. Antes era
@@ -622,9 +659,9 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         val pts = synchronized(anchors) { anchors.map { it.pose.translation } }
         if (pts.size < 3) {
             status.text = when (pts.size) {
-                0 -> "Toque no 1º canto da cuba."
-                1 -> "1º canto marcado. Toque no 2º canto (a linha da borda aparece)."
-                else -> "Borda marcada. Toque no 3º canto: o triângulo já nasce com relevo ao vivo."
+                0 -> "Toque no 1º canto da BORDA da cuba (não no produto)."
+                1 -> "1º canto marcado. Toque no 2º canto da borda (a linha aparece)."
+                else -> "Borda marcada. Toque no 3º canto da borda: o triângulo já nasce com relevo ao vivo."
             }
             return
         }
