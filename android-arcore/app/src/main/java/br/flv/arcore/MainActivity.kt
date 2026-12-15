@@ -1,6 +1,7 @@
 package br.flv.arcore
 
 import android.Manifest
+import android.media.Image
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -45,12 +46,16 @@ import kotlin.math.sqrt
 import java.util.EnumSet
 import java.util.Locale
 
-// FLV Scanner AR v1.5: relevo AO VIVO desde o 1o ponto, recortado (clip)
+// FLV Scanner AR v1.6: relevo AO VIVO desde o 1o ponto, recortado (clip)
 // pelo poligono dos cantos da banca. 1 ponto = marcador, 2 = linha,
 // 3 = triangulo ja com relevo dentro, 4 = quadrilatero completo.
 // Nenhum triangulo da malha sai do poligono (nada sobre corredor/vizinha).
-// Altura = distancia ao plano horizontal da base (media dos toques - 0,04 m).
-// Volume = soma das celulas DENTRO do poligono.
+// Amostragem celula->projecao (analise do Claude, 2026-12-15): cada celula
+// da grade e projetada na tela e o depth e lido ali; filtros rejeitam fundo
+// atras do plano da borda, ponto fora do poligono e altura implausivel.
+// Nivel de referencia = BORDA da cuba; altura guardada = acima do FUNDO
+// (borda + 0,04 m explicito). Volume = area do poligono x altura media das
+// celulas validas de dentro; cobertura < 80% = "estimado", nao "medido".
 class MainActivity : Activity(), GLSurfaceView.Renderer {
     private lateinit var glView: GLSurfaceView
     private lateinit var status: TextView
@@ -63,13 +68,16 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private val gridX = 48
     private val gridY = 48 // grade densa 48x48 = 2.304 celulas (~1,9 cm cada)
     private val depthCells = FloatArray(gridX * gridY) { -1f }
-    private val depthSamples = FloatArray(gridX * gridY * 7) { -1f }
+    private val depthSamples = FloatArray(gridX * gridY * 8) { -1f } // janela temporal 8 frames
     private val depthSampleCount = IntArray(gridX * gridY)
-    private val depthLocked = BooleanArray(gridX * gridY)
+    private val depthSampleIdx = IntArray(gridX * gridY)
+    private val depthRejectStreak = IntArray(gridX * gridY)
+    private val depthLocked = BooleanArray(gridX * gridY) // estavel (nao congelado)
     private var centerAnchor: Anchor? = null
     private fun resetDepth() {
         depthCells.fill(-1f); depthSamples.fill(-1f)
-        depthSampleCount.fill(0); depthLocked.fill(false)
+        depthSampleCount.fill(0); depthSampleIdx.fill(0)
+        depthRejectStreak.fill(0); depthLocked.fill(false)
     }
     private var depthFrameCount = 0
     private var product = ""
@@ -91,7 +99,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v1.5 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nMova devagar: o relevo nasce ao vivo a cada ponto, em cima do produto."
+            text = "Scanner v1.6 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -99,7 +107,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v1.5"
+            text = "Scanner v1.6"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -314,24 +322,21 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             }
             if (n >= 3) out[i] = sum / n // micro-buraco cercado: media das vizinhas
         }
-        // Anti-flutuacao: celula muito acima das vizinhas e ruido de depth
-        // (lençol voando sobre o produto) — limita a vizinhanca + 12 cm.
-        val clamped = out.copyOf()
+        // Suavizacao espacial: mediana 3x3 da malha antes de triangular
+        // (mata spike isolado que fazia o lencol voar sobre o produto).
+        val smooth = out.copyOf()
         for (y in 0 until gridY) for (x in 0 until gridX) {
             val i = y * gridX + x
             if (!mask[i] || out[i] < 0f) continue
             val nb = mutableListOf<Float>()
-            for ((dx, dy) in listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)) {
+            for (dy in -1..1) for (dx in -1..1) {
                 val nx = x + dx; val ny = y + dy
                 if (nx in 0 until gridX && ny in 0 until gridY && mask[ny * gridX + nx] &&
                     out[ny * gridX + nx] >= 0f) nb.add(out[ny * gridX + nx])
             }
-            if (nb.size >= 3) {
-                val med = nb.sorted()[nb.size / 2]
-                if (clamped[i] > med + 0.12f) clamped[i] = med + 0.12f
-            }
+            if (nb.size >= 5) smooth[i] = nb.sorted()[nb.size / 2]
         }
-        return clamped
+        return smooth
     }
     // Gradiente continuo p/ banca real (0-45 cm), SEM branco saturando:
     // marrom -> oliva -> verde -> verde-amarelo -> amarelo -> laranja -> vermelho.
@@ -456,76 +461,124 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         GLES20.glDisable(GLES20.GL_BLEND)
     }
 
-    // Relevo denso: amostra o mapa de profundidade do ARCore, projeta cada
-    // pixel para o mundo e guarda a maior altura de cada celula da base.
-    // E isso que transforma poucos pontos tocados num mapa de relevo cheio.
+    // Relevo denso por CELULA -> PROJECAO (analise do Claude): cada celula
+    // da grade dentro do poligono e projetada na tela, o depth e lido ali e
+    // comparado com o depth esperado do plano da borda. Fundo atras do plano
+    // (geladeira, corredor, pessoa) e rejeitado, nao vira "produto alto".
+    // NOTA: no ARCore o valor do depth e a projecao no eixo principal (z da
+    // camera), NAO o comprimento do raio (doc oficial) — a desprojecao abaixo
+    // usa z, que e o correto. Bug corrigido na v1.6: acquireDepthImage16Bits
+    // (formato D_16) ja devolve mm direto; o codigo antigo fazia "raw ushr 3"
+    // (formato velho DEPTH16) e dividia a profundidade por 8.
+    private fun mmAt(img: Image, x: Int, y: Int): Int {
+        if (x !in 0 until img.width || y !in 0 until img.height) return 0
+        val plane = img.planes[0]
+        val idx = y * plane.rowStride + x * plane.pixelStride
+        val buf = plane.buffer
+        return (buf.get(idx).toInt() and 0xFF) or ((buf.get(idx + 1).toInt() and 0xFF) shl 8)
+    }
+    private fun confAt(img: Image, x: Int, y: Int): Int {
+        if (x !in 0 until img.width || y !in 0 until img.height) return 0
+        val plane = img.planes[0]
+        return plane.buffer.get(y * plane.rowStride + x * plane.pixelStride).toInt() and 0xFF
+    }
+    // Mediana de janela: raw depth com confianca quando houver, senao o
+    // depth suavizado (cheio) na mesma janela.
+    private fun sampleDepthMm(depth: Image, raw: Image?, conf: Image?,
+                              cxPx: Double, cyPx: Double): Int {
+        if (raw != null && conf != null) {
+            val rx = (cxPx * raw.width / depth.width).toInt()
+            val ry = (cyPx * raw.height / depth.height).toInt()
+            val vals = mutableListOf<Int>()
+            for (dy in -2..2) for (dx in -2..2) {
+                val mm = mmAt(raw, rx + dx, ry + dy)
+                val cf = confAt(conf,
+                    ((rx + dx) * conf.width / raw.width), ((ry + dy) * conf.height / raw.height))
+                if (mm in 250..3500 && cf >= 96) vals.add(mm)
+            }
+            if (vals.size >= 3) return vals.sorted()[vals.size / 2]
+        }
+        val vals = mutableListOf<Int>()
+        for (dy in -1..1) for (dx in -1..1) {
+            val mm = mmAt(depth, cxPx.toInt() + dx, cyPx.toInt() + dy)
+            if (mm in 250..3500) vals.add(mm)
+        }
+        return if (vals.isEmpty()) 0 else vals.sorted()[vals.size / 2]
+    }
     private fun accumulateDepth(frame: Frame) {
         val pts = synchronized(anchors) { anchors.map { it.pose.translation } }
         if (pts.size < 3) return // 3 pontos: triangulo ja acumula relevo ao vivo
-        if (++depthFrameCount % 3 != 0) return // grade pesada: leitura frequente
+        if (++depthFrameCount % 2 != 0) return
         val f = polygonFrame(pts) ?: return
         val depth = try { frame.acquireDepthImage16Bits() } catch (e: Exception) { return }
+        var raw: Image? = null; var conf: Image? = null
+        try { raw = frame.acquireRawDepthImage16Bits() } catch (e: Exception) {}
+        if (raw != null) try { conf = frame.acquireRawDepthConfidenceImage() } catch (e: Exception) {}
         try {
             val intr = frame.camera.imageIntrinsics
             val fx = intr.focalLength[0]; val fy = intr.focalLength[1]
             val cx = intr.principalPoint[0]; val cy = intr.principalPoint[1]
             val iw = intr.imageDimensions[0].toFloat(); val ih = intr.imageDimensions[1].toFloat()
-            val plane = depth.planes[0]
-            val buf = plane.buffer; val rowStride = plane.rowStride; val pixStride = plane.pixelStride
             val camPose = frame.camera.pose
-            var filled = 0
-            var y = 0
-            while (y < depth.height) {
-                var x = 0
-                while (x < depth.width) {
-                    val idx = y * rowStride + x * pixStride
-                    val raw = (buf.get(idx).toInt() and 0xFF) or ((buf.get(idx + 1).toInt() and 0xFF) shl 8)
-                    val mm = raw ushr 3
-                    if (mm in 200..6000) {
-                        val z = mm / 1000f
-                        val u = x * iw / depth.width; val v = y * ih / depth.height
-                        val pc = floatArrayOf((u - cx) * z / fx, -(v - cy) * z / fy, -z)
-                        val pw = camPose.transformPoint(pc)
-                        val d = sub(pw, f.o)
-                        val gu = dot(d, f.ex); val gv = dot(d, f.ez)
-                        val h = dot(d, f.up)
-                        // CLIP: so depth DENTRO do poligono da banca e altura
-                        // plausivel de monte (ate 50 cm); corredor, vizinha e
-                        // pessoa ficam fora da grade e do volume.
-                        if (h in -0.02..0.50 && f.insideXZ(pw[0], pw[2])) {
-                            val gx = min(gridX - 1, max(0, ((gu - f.uMin) / (f.uMax - f.uMin) * gridX).toInt()))
-                            val gy = min(gridY - 1, max(0, ((gv - f.vMin) / (f.vMax - f.vMin) * gridY).toInt()))
-                            val cell = gy * gridX + gx
-                            val hf = max(0.0, h).toFloat()
-                            if (!depthLocked[cell]) {
-                                val n = depthSampleCount[cell]
-                                if (n < 7) {
-                                    depthSamples[cell * 7 + n] = hf
-                                    depthSampleCount[cell] = n + 1
-                                }
-                                val count = depthSampleCount[cell]
-                                val vals = (0 until count).map { depthSamples[cell * 7 + it] }.sorted()
-                                depthCells[cell] = vals[count / 2]
-                                if (count >= 5) {
-                                    val recent = vals.takeLast(5)
-                                    if (recent.last() - recent.first() < 0.015f) {
-                                        depthLocked[cell] = true
-                                        depthCells[cell] = recent[2] // mediana, sem tremor
-                                    } else if (count >= 7) {
-                                        depthLocked[cell] = true // trava na mediana das 7
-                                    }
-                                }
-                            }
-                        }
+            val invPose = camPose.inverse()
+            val rimY = f.o[1] + 0.04f // nivel da borda (o = fundo da cuba)
+            val mask = insideCells(f)
+            for (gy in 0 until gridY) for (gx in 0 until gridX) {
+                val cell = gy * gridX + gx
+                if (!mask[cell]) continue
+                val (u, v) = f.cellUV(gx, gy, gridX, gridY)
+                val pBase = f.worldAt(u, v, 0.04f) // ponto da celula no nivel da borda
+                val pc = invPose.transformPoint(pBase)
+                val zPlano = -pc[2]
+                if (zPlano < 0.25f || zPlano > 3.5f) continue
+                val iu = cx + fx * pc[0] / zPlano
+                val iv = cy - fy * pc[1] / zPlano
+                if (iu < 0 || iv < 0 || iu >= iw || iv >= ih) continue
+                val dxPx = iu.toDouble() * depth.width / iw
+                val dyPx = iv.toDouble() * depth.height / ih
+                val mm = sampleDepthMm(depth, raw, conf, dxPx, dyPx)
+                if (mm == 0) continue
+                val z = mm / 1000f
+                // Atras do plano da borda = fundo/chao/geladeira: rejeita.
+                if (z > zPlano + 0.03f) continue
+                // Desprojecao correta: depth = z no eixo da camera.
+                val pw = camPose.transformPoint(
+                    floatArrayOf((iu - cx) * z / fx, -(iv - cy) * z / fy, -z))
+                val hRim = pw[1] - rimY
+                if (hRim < -0.06f || hRim > 0.50f) continue
+                // O ponto lido tem que cair dentro da banca (margem 2 cm).
+                if (!f.insideXZ(pw[0], pw[2], 0.02)) continue
+                // Altura acima do FUNDO da cuba: +0,04 m explicito.
+                val hf = max(0f, hRim + 0.04f)
+                // Mediana temporal em janela deslizante de 8, SEM congelar:
+                // outlier (>3 cm da mediana) e descartado, mas se persistir
+                // (mudanca real), a janela recomeca em vez de travar no erro.
+                val count = depthSampleCount[cell]
+                if (count >= 3) {
+                    val cur = (0 until count).map { depthSamples[cell * 8 + it] }.sorted()
+                    val med = cur[count / 2]
+                    if (abs(hf - med) > 0.03f) {
+                        if (++depthRejectStreak[cell] < 8) continue
+                        depthSampleCount[cell] = 0; depthSampleIdx[cell] = 0
                     }
-                    x += 2
                 }
-                y += 2
+                depthRejectStreak[cell] = 0
+                val slot = depthSampleIdx[cell]
+                depthSamples[cell * 8 + slot] = hf
+                depthSampleIdx[cell] = (slot + 1) % 8
+                if (depthSampleCount[cell] < 8) depthSampleCount[cell]++
+                val n = depthSampleCount[cell]
+                val vals = (0 until n).map { depthSamples[cell * 8 + it] }.sorted()
+                depthCells[cell] = vals[n / 2]
+                depthLocked[cell] = n >= 5 && vals.last() - vals.first() < 0.02f
             }
-            filled = depthCells.count { it >= 0f }
-            if (filled > 40) runOnUiThread { updateStatus() } // status ao vivo desde o triangulo
+            if (depthCells.count { it >= 0f } > 40) runOnUiThread { updateStatus() }
         } catch (e: Exception) {
-        } finally { depth.close() }
+        } finally {
+            try { conf?.close() } catch (e: Exception) {}
+            try { raw?.close() } catch (e: Exception) {}
+            depth.close()
+        }
     }
 
     // Poligono da banca em ordem de contorno: 3 pontos na ordem tocada,
@@ -547,7 +600,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             (o[1] + ex[1] * u + ez[1] * v + up[1] * h).toFloat(),
             (o[2] + ex[2] * u + ez[2] * v + up[2] * h).toFloat())
         // point-in-polygon no plano horizontal (XZ), borda conta como dentro
-        fun insideXZ(px: Float, pz: Float): Boolean {
+        fun insideXZ(px: Float, pz: Float, margin: Double = 0.005): Boolean {
             var inside = false
             var j = poly.size - 1
             for (i in poly.indices) {
@@ -559,7 +612,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                 if (len2 > 1e-9) {
                     val t = (((px - xi) * dx + (pz - zi) * dz) / len2).coerceIn(0.0, 1.0)
                     val exx = xi + t * dx - px; val ezz = zi + t * dz - pz
-                    if (exx * exx + ezz * ezz < 0.005 * 0.005) return true
+                    if (exx * exx + ezz * ezz < margin * margin) return true
                 }
                 if ((zi > pz) != (zj > pz) &&
                     px < (xj - xi) * (pz - zi) / (zj - zi) + xi) inside = !inside
@@ -637,7 +690,33 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                 runOnUiThread { status.text = "Não achei superfície firme aí. Aproxime, mova devagar e toque de novo no mesmo lugar." }
                 continue
             }
-            val total = synchronized(anchors) { anchors.add(hit.createAnchor()); anchors.size }
+            // Canto 3/4: projeta o toque no plano horizontal da borda
+            // (raio da camera x plano y=nivelBorda) p/ os cantos ficarem
+            // coplanares mesmo tocando em cima do produto.
+            var cornerAnchor: Anchor? = null
+            val before = synchronized(anchors) { anchors.size }
+            if (before in 2..3) {
+                val level = synchronized(anchors) { anchors.map { it.pose.translation[1] } }.minOrNull()
+                val hp = hit.hitPose.translation
+                val ray = sub(hp, camPos)
+                if (level != null && abs(ray[1]) > 1e-4f) {
+                    val t = (level - camPos[1]) / ray[1]
+                    if (t in 0.2f..1.5f) {
+                        val px = camPos[0] + ray[0] * t
+                        val pz = camPos[2] + ray[2] * t
+                        val ddx = px - hp[0]; val ddz = pz - hp[2]
+                        if (ddx * ddx + ddz * ddz < 0.35f * 0.35f) {
+                            try {
+                                cornerAnchor = session?.createAnchor(Pose(
+                                    floatArrayOf(px, level, pz), floatArrayOf(0f, 0f, 0f, 1f)))
+                            } catch (e: Exception) {}
+                        }
+                    }
+                }
+            }
+            val total = synchronized(anchors) {
+                anchors.add(cornerAnchor ?: hit.createAnchor()); anchors.size
+            }
             if (total == 3) resetDepth() // triangulo fechado: relevo ao vivo comeca ja
             if (total == 4) { // base fechada: relevo do zero + UMA anchor fixa no centro
                 resetDepth()
@@ -673,7 +752,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         val pct = locked * 100 / insideTotal
         if (pts.size == 3) {
             val r = denseVolume(pts)
-            status.text = "Triângulo ao vivo · Leitura: $pct% dentro da banca" +
+            status.text = "Triângulo ao vivo (estimado) · Leitura: $pct% dentro da banca" +
                 (if (r != null) "\naltura média parcial ${"%.2f".format(Locale.US, r.second)} m · pico ${"%.2f".format(Locale.US, r.third)} m" else "") +
                 "\nMova devagar e toque no 4º canto p/ fechar a banca."
             return
@@ -682,11 +761,11 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         val dense = denseVolume(pts)
         val r = dense ?: if (pts.size >= 7) computeVolume(pts) else null
         if (r == null) {
-            status.text = "$baseTxt · Leitura: $pct%${if (pct >= 50) " OK" else ""} ($locked/$insideTotal células da banca)\nGire devagar em volta da banca ou toque 3 pontos altos da pilha (${pts.size - 4}/3)."
+            status.text = "$baseTxt · Leitura: $pct%${if (pct >= 80) " OK" else " (estimado)"} ($locked/$insideTotal células da banca)\nGire devagar em volta da banca ou toque 3 pontos altos da pilha (${pts.size - 4}/3)."
             return
         }
         lastResult = r
-        status.text = "Volume ${"%.3f".format(Locale.US, r.first)} m³ · ${"%.0f".format(Locale.US, r.first * density)} kg · Leitura: $pct%${if (pct >= 50) " OK" else ""}\n" +
+        status.text = "Volume ${"%.3f".format(Locale.US, r.first)} m³ · ${"%.0f".format(Locale.US, r.first * density)} kg · Leitura: $pct%${if (pct >= 80) " OK" else " (estimado)"}\n" +
             "altura média ${"%.2f".format(Locale.US, r.second)} m · pico ${"%.2f".format(Locale.US, r.third)} m · $baseTxt"
     }
 
@@ -701,7 +780,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             .map { max(0f, filled[it]).toDouble() }.sorted()
         if (heights.size < insideTotal / 5) return null // menos de 20% da banca mapeada
         val avgH = heights.average()
-        val maxH = heights[min(heights.size - 1, (heights.size * 0.98).toInt())]
+        val maxH = heights[min(heights.size - 1, (heights.size * 0.98).toInt())] // pico = percentil 98
         // volume so da area do poligono (nao do retangulo em volta)
         return Triple(f.area * avgH, avgH, maxH)
     }
@@ -724,10 +803,10 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             val d = sub(p, f.o)
             (dot(d, f.ex) - f.uMin) / (f.uMax - f.uMin) to (dot(d, f.ez) - f.vMin) / (f.vMax - f.vMin)
         }
-        ring.forEach { samples.add(Triple(it.first, it.second, 0.0)) }
+        ring.forEach { samples.add(Triple(it.first, it.second, 0.04)) } // borda = fundo + 0,04
         for (i in ring.indices) {
             val a = ring[i]; val b = ring[(i + 1) % ring.size]
-            samples.add(Triple((a.first + b.first) / 2, (a.second + b.second) / 2, 0.0))
+            samples.add(Triple((a.first + b.first) / 2, (a.second + b.second) / 2, 0.04))
         }
         var sum = 0.0; var maxH = 0.0; var cells = 0
         for (j in 0 until gridY) for (i in 0 until gridX) {
