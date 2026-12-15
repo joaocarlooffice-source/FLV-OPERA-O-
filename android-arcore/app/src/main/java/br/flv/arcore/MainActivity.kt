@@ -45,9 +45,12 @@ import kotlin.math.sqrt
 import java.util.EnumSet
 import java.util.Locale
 
-// FLV Scanner AR: 4 cantos da base + pontos da pilha ancorados no espaco.
-// Altura = distancia do ponto ao plano da base (profundidade medida pelo
-// ARCore). Volume = grade de alturas interpolada sobre a base.
+// FLV Scanner AR v1.4: relevo AO VIVO desde o 1o ponto, recortado (clip)
+// pelo poligono dos cantos da banca. 1 ponto = marcador, 2 = linha,
+// 3 = triangulo ja com relevo dentro, 4 = quadrilatero completo.
+// Nenhum triangulo da malha sai do poligono (nada sobre corredor/vizinha).
+// Altura = distancia ao plano horizontal da base (media dos toques - 0,04 m).
+// Volume = soma das celulas DENTRO do poligono.
 class MainActivity : Activity(), GLSurfaceView.Renderer {
     private lateinit var glView: GLSurfaceView
     private lateinit var status: TextView
@@ -88,7 +91,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Aponte para a banca e mova devagar para o ARCore mapear.\nToque nos 4 cantos da base."
+            text = "Aponte para a banca e mova devagar para o ARCore mapear.\nToque nos cantos da cuba: o relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -126,6 +129,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             if (anchors.isNotEmpty()) anchors.removeAt(anchors.size - 1).detach()
             anchors.size
         }
+        // desfazer volta um estagio e o relevo recomeca na hora no poligono menor
         if (total < 4) { centerAnchor?.detach(); centerAnchor = null; resetDepth(); lastResult = null }
         updateStatus()
     }
@@ -173,7 +177,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     override fun onPause() { super.onPause(); glView.onPause(); session?.pause() }
 
     // ---------- render ----------
-    private var bgProgram = 0; private var ptProgram = 0; private var meshProgram = 0
+    private var bgProgram = 0; private var ptProgram = 0; private var meshProgram = 0; private var lineProgram = 0
     private val quadPos = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
     private val quadUv = FloatArray(8)
     private val quad: FloatBuffer = floatBufferOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
@@ -198,6 +202,11 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             "void main(){gl_Position=uMvp*vec4(aPos,1.0); vColor=aColor;}",
             "precision mediump float; varying vec4 vColor;" +
             "void main(){gl_FragColor=vColor;}")
+        lineProgram = program(
+            "attribute vec3 aPos; uniform mat4 uMvp;" +
+            "void main(){gl_Position=uMvp*vec4(aPos,1.0);}",
+            "precision mediump float; uniform vec4 uColor;" +
+            "void main(){gl_FragColor=uColor;}")
         ptProgram = program(
             "attribute vec3 aPos; uniform mat4 uMvp;" +
             "void main(){gl_Position=uMvp*vec4(aPos,1.0); gl_PointSize=26.0;}",
@@ -241,10 +250,10 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         cam.getViewMatrix(viewM, 0); cam.getProjectionMatrix(projM, 0, 0.05f, 30f)
         Matrix.multiplyMM(mvpM, 0, projM, 0, viewM, 0)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-        GLES20.glUseProgram(ptProgram)
-        val pPos = GLES20.glGetAttribLocation(ptProgram, "aPos")
-        val pMvp = GLES20.glGetUniformLocation(ptProgram, "uMvp")
-        val pCol = GLES20.glGetUniformLocation(ptProgram, "uColor")
+        GLES20.glUseProgram(lineProgram)
+        val pPos = GLES20.glGetAttribLocation(lineProgram, "aPos")
+        val pMvp = GLES20.glGetUniformLocation(lineProgram, "uMvp")
+        val pCol = GLES20.glGetUniformLocation(lineProgram, "uColor")
         GLES20.glUniformMatrix4fv(pMvp, 1, false, mvpM, 0)
         synchronized(anchors) {
             anchors.forEachIndexed { i, a ->
@@ -265,15 +274,28 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     // Lencol 3D topografico: malha continua 48x48 sobre a pilha, cor por
     // altura (marrom no fundo, verde no meio, branco no topo). Celula
     // travada = solida; ainda lendo = semitransparente.
-    private fun filledHeights(): FloatArray {
+    // Celulas cujo centro cai DENTRO do poligono da banca (clip).
+    private fun insideCells(f: PolyFrame): BooleanArray {
+        val mask = BooleanArray(gridX * gridY)
+        for (y in 0 until gridY) for (x in 0 until gridX) {
+            val (u, v) = f.cellUV(x, y, gridX, gridY)
+            val w = f.worldAt(u, v, 0f)
+            mask[y * gridX + x] = f.insideXZ(w[0], w[2])
+        }
+        return mask
+    }
+    private fun filledHeights(f: PolyFrame): FloatArray {
+        val mask = insideCells(f)
         val out = depthCells.copyOf()
         for (y in 0 until gridY) for (x in 0 until gridX) {
             val i = y * gridX + x
+            if (!mask[i]) { out[i] = -1f; continue }
             if (out[i] >= 0f) continue
             var sum = 0f; var n = 0
             for ((dx, dy) in listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1, 1 to 1, 1 to -1, -1 to 1, -1 to -1)) {
                 val nx = x + dx; val ny = y + dy
-                if (nx in 0 until gridX && ny in 0 until gridY && depthCells[ny * gridX + nx] >= 0f) {
+                if (nx in 0 until gridX && ny in 0 until gridY && mask[ny * gridX + nx] &&
+                    depthCells[ny * gridX + nx] >= 0f) {
                     sum += depthCells[ny * gridX + nx]; n++
                 }
             }
@@ -281,46 +303,70 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         return out
     }
+    // Gradiente continuo p/ banca real (0-45 cm), SEM branco saturando:
+    // marrom -> oliva -> verde -> verde-amarelo -> amarelo -> laranja -> vermelho.
     private fun sheetColor(h: Float, locked: Boolean): FloatArray {
-        val a = if (locked) 0.88f else 0.38f
-        return when {
-            h < 0.06f -> floatArrayOf(0.55f, 0.38f, 0.20f, a)          // marrom/areia
-            h < 0.12f -> floatArrayOf(0.45f, 0.55f, 0.18f, a)
-            h <= 0.32f -> floatArrayOf(0.10f, 0.85f, 0.25f, a)         // verde vibrante
-            h <= 0.35f -> floatArrayOf(0.55f, 0.95f, 0.55f, a)
-            else -> floatArrayOf(1f, 1f, 1f, a)                          // branco no topo
+        val a = if (locked) 0.90f else 0.45f
+        val stops = listOf(
+            0.00f to floatArrayOf(0.50f, 0.34f, 0.17f),
+            0.08f to floatArrayOf(0.42f, 0.52f, 0.16f),
+            0.16f to floatArrayOf(0.08f, 0.78f, 0.28f),
+            0.24f to floatArrayOf(0.45f, 0.88f, 0.22f),
+            0.32f to floatArrayOf(0.98f, 0.85f, 0.15f),
+            0.40f to floatArrayOf(0.98f, 0.52f, 0.10f),
+            0.45f to floatArrayOf(0.92f, 0.20f, 0.12f))
+        val hc = h.coerceIn(0f, 0.45f)
+        for (i in 0 until stops.size - 1) {
+            val (h0, c0) = stops[i]; val (h1, c1) = stops[i + 1]
+            if (hc <= h1) {
+                val t = if (h1 > h0) (hc - h0) / (h1 - h0) else 0f
+                return floatArrayOf(
+                    c0[0] + (c1[0] - c0[0]) * t, c0[1] + (c1[1] - c0[1]) * t,
+                    c0[2] + (c1[2] - c0[2]) * t, a)
+            }
         }
+        val c = stops.last().second
+        return floatArrayOf(c[0], c[1], c[2], a)
     }
-    private fun drawSheet() {
-        val pts = synchronized(anchors) { anchors.map { it.pose.translation } }
-        if (pts.size < 4) return
-        val base = baseFrame(pts.take(4)) ?: return
-        val (o, ex, ez, up, lenX, lenZ) = base
-        val heights = filledHeights()
-        val verts = FloatArray(gridX * gridY * 3)
-        val colors = FloatArray(gridX * gridY * 4)
-        for (y in 0 until gridY) for (x in 0 until gridX) {
-            val i = y * gridX + x
-            val h = max(0f, heights[i])
-            val u = (x + 0.5f) / gridX * lenX.toFloat()
-            val v = (y + 0.5f) / gridY * lenZ.toFloat()
-            verts[i * 3] = o[0] + ex[0] * u + ez[0] * v + up[0] * h
-            verts[i * 3 + 1] = o[1] + ex[1] * u + ez[1] * v + up[1] * h
-            verts[i * 3 + 2] = o[2] + ex[2] * u + ez[2] * v + up[2] * h
-            val c = sheetColor(h, depthLocked[i])
-            colors[i * 4] = c[0]; colors[i * 4 + 1] = c[1]; colors[i * 4 + 2] = c[2]; colors[i * 4 + 3] = c[3]
-        }
-        val idx = mutableListOf<Short>()
-        for (y in 0 until gridY - 1) for (x in 0 until gridX - 1) {
-            val a = y * gridX + x; val b = a + 1; val c = a + gridX; val d = c + 1
-            if (heights[a] < 0f || heights[b] < 0f || heights[c] < 0f || heights[d] < 0f) continue
-            idx.add(a.toShort()); idx.add(b.toShort()); idx.add(c.toShort())
-            idx.add(b.toShort()); idx.add(d.toShort()); idx.add(c.toShort())
-        }
-        if (idx.isEmpty()) return
+    // Contorno do poligono parcial ao vivo: 2 pontos = linha, 3+ = fecha o
+    // contorno e pinta a base (fan triangulation) sob o relevo.
+    private fun drawPolygon(pts: List<FloatArray>) {
+        if (pts.size < 2) return
+        val poly = orderedPolygon(pts)
+        val baseY = pts.take(min(4, pts.size)).map { it[1] }.average().toFloat() - 0.04f
+        val ring = poly.map { floatArrayOf(it[0], baseY + 0.006f, it[2]) }
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        if (ring.size >= 3) { // preenchimento da base: leque de triangulos
+            val verts = mutableListOf<Float>(); val colors = mutableListOf<Float>()
+            for (i in 1 until ring.size - 1) {
+                for (pt in listOf(ring[0], ring[i], ring[i + 1])) {
+                    verts.add(pt[0]); verts.add(pt[1] - 0.004f); verts.add(pt[2])
+                    colors.add(1f); colors.add(0.62f); colors.add(0.10f); colors.add(0.16f)
+                }
+            }
+            drawMesh(verts.toFloatArray(), colors.toFloatArray(), null, GLES20.GL_TRIANGLES)
+        }
+        // contorno laranja fechado (ou linha aberta com 2 pontos)
+        val linePts = if (ring.size >= 3) ring + ring.first() else ring
+        val lv = FloatArray(linePts.size * 3)
+        linePts.forEachIndexed { i, pt -> lv[i * 3] = pt[0]; lv[i * 3 + 1] = pt[1]; lv[i * 3 + 2] = pt[2] }
+        GLES20.glUseProgram(ptProgram)
+        val pPos = GLES20.glGetAttribLocation(ptProgram, "aPos")
+        val pMvp = GLES20.glGetUniformLocation(ptProgram, "uMvp")
+        val pCol = GLES20.glGetUniformLocation(ptProgram, "uColor")
+        GLES20.glUniformMatrix4fv(pMvp, 1, false, mvpM, 0)
+        GLES20.glUniform4f(pCol, 1f, 0.55f, 0.05f, 1f)
+        val buf = floatBufferOf(*lv)
+        GLES20.glEnableVertexAttribArray(pPos)
+        GLES20.glVertexAttribPointer(pPos, 3, GLES20.GL_FLOAT, false, 0, buf)
+        GLES20.glLineWidth(7f)
+        GLES20.glDrawArrays(GLES20.GL_LINE_STRIP, 0, linePts.size)
+        GLES20.glDisableVertexAttribArray(pPos)
+        GLES20.glDisable(GLES20.GL_BLEND)
+    }
+    private fun drawMesh(verts: FloatArray, colors: FloatArray, idx: ShortArray?, mode: Int) {
         GLES20.glUseProgram(meshProgram)
         val mPos = GLES20.glGetAttribLocation(meshProgram, "aPos")
         val mCol = GLES20.glGetAttribLocation(meshProgram, "aColor")
@@ -331,23 +377,63 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         GLES20.glVertexAttribPointer(mPos, 3, GLES20.GL_FLOAT, false, 0, vBuf)
         GLES20.glEnableVertexAttribArray(mCol)
         GLES20.glVertexAttribPointer(mCol, 4, GLES20.GL_FLOAT, false, 0, cBuf)
-        val iBuf = ByteBuffer.allocateDirect(idx.size * 2).order(ByteOrder.nativeOrder())
-            .asShortBuffer().apply { put(idx.toShortArray()); position(0) }
-        GLES20.glDrawElements(GLES20.GL_TRIANGLES, idx.size, GLES20.GL_UNSIGNED_SHORT, iBuf)
+        if (idx != null) {
+            val iBuf = ByteBuffer.allocateDirect(idx.size * 2).order(ByteOrder.nativeOrder())
+                .asShortBuffer().apply { put(idx); position(0) }
+            GLES20.glDrawElements(mode, idx.size, GLES20.GL_UNSIGNED_SHORT, iBuf)
+        } else {
+            GLES20.glDrawArrays(mode, 0, verts.size / 3)
+        }
         GLES20.glDisableVertexAttribArray(mPos); GLES20.glDisableVertexAttribArray(mCol)
+    }
+    // Malha de triangulos da grade RECORTADA pelo poligono: triangulo so
+    // entra se os 3 vertices estao dentro da banca e com altura lida.
+    private fun drawSheet() {
+        val pts = synchronized(anchors) { anchors.map { it.pose.translation } }
+        if (pts.size < 2) return
+        drawPolygon(pts)
+        if (pts.size < 3) return
+        val f = polygonFrame(pts) ?: return
+        val mask = insideCells(f)
+        val heights = filledHeights(f)
+        val verts = FloatArray(gridX * gridY * 3)
+        val colors = FloatArray(gridX * gridY * 4)
+        for (y in 0 until gridY) for (x in 0 until gridX) {
+            val i = y * gridX + x
+            val h = max(0f, heights[i])
+            val (u, v) = f.cellUV(x, y, gridX, gridY)
+            val w = f.worldAt(u, v, h)
+            verts[i * 3] = w[0]; verts[i * 3 + 1] = w[1]; verts[i * 3 + 2] = w[2]
+            val c = sheetColor(h, depthLocked[i])
+            colors[i * 4] = c[0]; colors[i * 4 + 1] = c[1]; colors[i * 4 + 2] = c[2]; colors[i * 4 + 3] = c[3]
+        }
+        val idx = mutableListOf<Short>()
+        for (y in 0 until gridY - 1) for (x in 0 until gridX - 1) {
+            val a = y * gridX + x; val b = a + 1; val c = a + gridX; val d = c + 1
+            // dois triangulos da celula, cada um recortado por si
+            if (mask[a] && mask[b] && mask[c] && heights[a] >= 0f && heights[b] >= 0f && heights[c] >= 0f) {
+                idx.add(a.toShort()); idx.add(b.toShort()); idx.add(c.toShort())
+            }
+            if (mask[b] && mask[d] && mask[c] && heights[b] >= 0f && heights[d] >= 0f && heights[c] >= 0f) {
+                idx.add(b.toShort()); idx.add(d.toShort()); idx.add(c.toShort())
+            }
+        }
+        if (idx.isEmpty()) return
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        drawMesh(verts, colors, idx.toShortArray(), GLES20.GL_TRIANGLES)
         GLES20.glDisable(GLES20.GL_BLEND)
     }
-
 
     // Relevo denso: amostra o mapa de profundidade do ARCore, projeta cada
     // pixel para o mundo e guarda a maior altura de cada celula da base.
     // E isso que transforma poucos pontos tocados num mapa de relevo cheio.
     private fun accumulateDepth(frame: Frame) {
         val pts = synchronized(anchors) { anchors.map { it.pose.translation } }
-        if (pts.size < 4) return
+        if (pts.size < 3) return // 3 pontos: triangulo ja acumula relevo ao vivo
         if (++depthFrameCount % 3 != 0) return // grade pesada: leitura frequente
-        val base = baseFrame(pts.take(4)) ?: return
-        val (o, ex, ez, up, lenX, lenZ) = base
+        val f = polygonFrame(pts) ?: return
         val depth = try { frame.acquireDepthImage16Bits() } catch (e: Exception) { return }
         try {
             val intr = frame.camera.imageIntrinsics
@@ -370,13 +456,17 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                         val u = x * iw / depth.width; val v = y * ih / depth.height
                         val pc = floatArrayOf((u - cx) * z / fx, -(v - cy) * z / fy, -z)
                         val pw = camPose.transformPoint(pc)
-                        val d = sub(pw, o)
-                        val gu = dot(d, ex) / lenX; val gv = dot(d, ez) / lenZ
-                        val h = dot(d, up)
-                        if (gu in 0.0..1.0 && gv in 0.0..1.0 && h in 0.0..0.60) {
-                            val gx = min(gridX - 1, (gu * gridX).toInt()); val gy = min(gridY - 1, (gv * gridY).toInt())
+                        val d = sub(pw, f.o)
+                        val u = dot(d, f.ex); val v = dot(d, f.ez)
+                        val h = dot(d, f.up)
+                        // CLIP: so depth DENTRO do poligono da banca e altura
+                        // plausivel de monte (ate 50 cm); corredor, vizinha e
+                        // pessoa ficam fora da grade e do volume.
+                        if (h in -0.02..0.50 && f.insideXZ(pw[0], pw[2])) {
+                            val gx = min(gridX - 1, max(0, ((u - f.uMin) / (f.uMax - f.uMin) * gridX).toInt()))
+                            val gy = min(gridY - 1, max(0, ((v - f.vMin) / (f.vMax - f.vMin) * gridY).toInt()))
                             val cell = gy * gridX + gx
-                            val hf = h.toFloat()
+                            val hf = max(0.0, h).toFloat()
                             if (!depthLocked[cell]) {
                                 val n = depthSampleCount[cell]
                                 if (n < 7) {
@@ -403,33 +493,81 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                 y += 2
             }
             filled = depthCells.count { it >= 0f }
-            if (filled > gridX * gridY / 5) runOnUiThread { updateStatus() }
+            if (filled > 40) runOnUiThread { updateStatus() } // status ao vivo desde o triangulo
         } catch (e: Exception) {
         } finally { depth.close() }
     }
 
-    private data class BaseFrame(val o: FloatArray, val ex: FloatArray, val ez: FloatArray,
-                                 val up: FloatArray, val lenX: Double, val lenZ: Double)
-    private fun baseFrame(c: List<FloatArray>): BaseFrame? {
-        val cx = c.map { it[0] }.average(); val cz = c.map { it[2] }.average()
-        val sorted = c.sortedBy { kotlin.math.atan2((it[2] - cz).toDouble(), (it[0] - cx).toDouble()) }
-        // Plano perfeitamente HORIZONTAL (nivelado com a gravidade): a cuba e
-        // rasa, ~4 cm da borda interna ao fundo. A altura de referencia e a
-        // media dos 4 toques menos 0,04 m, entao um toque na ponta de uma
-        // fruta nao inclina o plano nem faz o ponto voar.
-        val avgY = c.map { it[1] }.average().toFloat()
-        val o = floatArrayOf(sorted[0][0], avgY - 0.04f, sorted[0][2])
-        val ex = norm(floatArrayOf(sorted[1][0] - o[0], 0f, sorted[1][2] - o[2]))
-        val up = floatArrayOf(0f, 1f, 0f)
-        val ez = norm(cross(up, ex))
-        fun hDist(a: FloatArray, b: FloatArray): Double {
-            val dx = (a[0] - b[0]).toDouble(); val dz = (a[2] - b[2]).toDouble()
-            return sqrt(dx * dx + dz * dz)
+    // Poligono da banca em ordem de contorno: 3 pontos na ordem tocada,
+    // 4+ ordenados em volta do centro (canto em qualquer ordem).
+    private fun orderedPolygon(pts: List<FloatArray>): List<FloatArray> {
+        val base = pts.take(min(4, pts.size))
+        if (base.size < 4) return base
+        val cx = base.map { it[0] }.average(); val cz = base.map { it[2] }.average()
+        return base.sortedBy { kotlin.math.atan2((it[2] - cz).toDouble(), (it[0] - cx).toDouble()) }
+    }
+    private data class PolyFrame(
+        val o: FloatArray, val ex: FloatArray, val ez: FloatArray, val up: FloatArray,
+        val uMin: Double, val uMax: Double, val vMin: Double, val vMax: Double,
+        val poly: List<FloatArray>, val area: Double, val lenX: Double, val lenZ: Double) {
+        fun cellUV(x: Int, y: Int, gx: Int, gy: Int): Pair<Double, Double> =
+            (uMin + (x + 0.5) / gx * (uMax - uMin)) to (vMin + (y + 0.5) / gy * (vMax - vMin))
+        fun worldAt(u: Double, v: Double, h: Float): FloatArray = floatArrayOf(
+            (o[0] + ex[0] * u + ez[0] * v + up[0] * h).toFloat(),
+            (o[1] + ex[1] * u + ez[1] * v + up[1] * h).toFloat(),
+            (o[2] + ex[2] * u + ez[2] * v + up[2] * h).toFloat())
+        // point-in-polygon no plano horizontal (XZ), borda conta como dentro
+        fun insideXZ(px: Float, pz: Float): Boolean {
+            var inside = false
+            var j = poly.size - 1
+            for (i in poly.indices) {
+                val xi = poly[i][0].toDouble(); val zi = poly[i][2].toDouble()
+                val xj = poly[j][0].toDouble(); val zj = poly[j][2].toDouble()
+                // perto da aresta (<=5 mm): dentro, p/ nao serrilhar a borda
+                val dx = xj - xi; val dz = zj - zi
+                val len2 = dx * dx + dz * dz
+                if (len2 > 1e-9) {
+                    val t = (((px - xi) * dx + (pz - zi) * dz) / len2).coerceIn(0.0, 1.0)
+                    val exx = xi + t * dx - px; val ezz = zi + t * dz - pz
+                    if (exx * exx + ezz * ezz < 0.005 * 0.005) return true
+                }
+                if ((zi > pz) != (zj > pz) &&
+                    px < (xj - xi) * (pz - zi) / (zj - zi) + xi) inside = !inside
+                j = i
+            }
+            return inside
         }
-        val lenX = (hDist(sorted[1], sorted[0]) + hDist(sorted[2], sorted[3])) / 2
-        val lenZ = (hDist(sorted[3], sorted[0]) + hDist(sorted[2], sorted[1])) / 2
-        if (lenX < 0.05 || lenZ < 0.05) return null
-        return BaseFrame(o, ex, ez, up, lenX, lenZ)
+    }
+    private fun polygonFrame(pts: List<FloatArray>): PolyFrame? {
+        if (pts.size < 3) return null
+        val poly = orderedPolygon(pts)
+        // Plano perfeitamente HORIZONTAL (gravidade): referencia = media dos
+        // toques - 0,04 m (cuba rasa). Toque em fruta nao inclina o plano.
+        val avgY = poly.map { it[1] }.average().toFloat()
+        val o = floatArrayOf(poly[0][0], avgY - 0.04f, poly[0][2])
+        val ex = norm(floatArrayOf(poly[1][0] - poly[0][0], 0f, poly[1][2] - poly[0][2]))
+        val up = floatArrayOf(0f, 1f, 0f)
+        // CORRECAO v1.4: ez apontando PARA DENTRO do poligono. Antes era
+        // cross(up, ex), que joga o eixo p/ fora: a malha saia espelhada
+        // sobre o corredor e o depth aceito vinha de fora da banca.
+        var ez = norm(cross(ex, up))
+        val centroid = floatArrayOf(
+            poly.map { it[0] }.average().toFloat(), o[1],
+            poly.map { it[2] }.average().toFloat())
+        if (dot(sub(centroid, o), ez) < 0) ez = floatArrayOf(-ez[0], -ez[1], -ez[2])
+        val us = poly.map { dot(sub(it, o), ex) }
+        val vs = poly.map { dot(sub(it, o), ez) }
+        val uMin = us.minOrNull()!!; val uMax = us.maxOrNull()!!; val vMin = vs.minOrNull()!!; val vMax = vs.maxOrNull()!!
+        if (uMax - uMin < 0.05 || vMax - vMin < 0.05) return null
+        var shoe = 0.0
+        for (i in poly.indices) {
+            val a = poly[i]; val b = poly[(i + 1) % poly.size]
+            shoe += a[0].toDouble() * b[2] - b[0].toDouble() * a[2]
+        }
+        val area = abs(shoe) / 2
+        if (area < 0.01) return null
+        return PolyFrame(o, ex, ez, up, uMin, uMax, vMin, vMax, poly, area,
+            uMax - uMin, vMax - vMin)
     }
 
     private fun handleTaps(frame: Frame) {
@@ -464,6 +602,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                 continue
             }
             val total = synchronized(anchors) { anchors.add(hit.createAnchor()); anchors.size }
+            if (total == 3) resetDepth() // triangulo fechado: relevo ao vivo comeca ja
             if (total == 4) { // base fechada: relevo do zero + UMA anchor fixa no centro
                 resetDepth()
                 val corners = synchronized(anchors) { anchors.map { it.pose.translation } }
@@ -482,55 +621,92 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
 
     private fun updateStatus() {
         val pts = synchronized(anchors) { anchors.map { it.pose.translation } }
-        if (pts.size < 4) { status.text = "Canto ${pts.size} de 4 marcado. Continue nos cantos da cuba."; return }
-        val base = baseFrame(pts.take(4))
-        val baseTxt = if (base != null) "Base ${"%.2f".format(Locale.US, base.lenX)} x ${"%.2f".format(Locale.US, base.lenZ)} m" else "Base inválida"
+        if (pts.size < 3) {
+            status.text = when (pts.size) {
+                0 -> "Toque no 1º canto da cuba."
+                1 -> "1º canto marcado. Toque no 2º canto (a linha da borda aparece)."
+                else -> "Borda marcada. Toque no 3º canto: o triângulo já nasce com relevo ao vivo."
+            }
+            return
+        }
+        val f = polygonFrame(pts)
+        if (f == null) { status.text = "Pontos muito juntos ou alinhados. Desfaça e marque os cantos da cuba."; return }
+        val mask = insideCells(f)
+        val insideTotal = max(1, mask.count { it })
+        val locked = depthLocked.indices.count { mask[it] && depthLocked[it] }
+        val pct = locked * 100 / insideTotal
+        if (pts.size == 3) {
+            val r = denseVolume(pts)
+            status.text = "Triângulo ao vivo · Leitura: $pct% dentro da banca" +
+                (if (r != null) "\naltura média parcial ${"%.2f".format(Locale.US, r.second)} m · pico ${"%.2f".format(Locale.US, r.third)} m" else "") +
+                "\nMova devagar e toque no 4º canto p/ fechar a banca."
+            return
+        }
+        val baseTxt = "Base ${"%.2f".format(Locale.US, f.lenX)} x ${"%.2f".format(Locale.US, f.lenZ)} m"
         val dense = denseVolume(pts)
         val r = dense ?: if (pts.size >= 7) computeVolume(pts) else null
         if (r == null) {
-            val filled = depthCells.count { it >= 0f }
-            val locked = depthLocked.count { it }
-            status.text = "$baseTxt · Leitura: ${locked * 100 / (gridX * gridY)}%${if (locked > 500) " OK" else ""} ($locked/${gridX * gridY} travadas)\nGire devagar em volta da banca ou toque 3 pontos altos da pilha (${pts.size - 4}/3)."
+            status.text = "$baseTxt · Leitura: $pct%${if (pct >= 50) " OK" else ""} ($locked/$insideTotal células da banca)\nGire devagar em volta da banca ou toque 3 pontos altos da pilha (${pts.size - 4}/3)."
             return
         }
         lastResult = r
-        val locked = depthLocked.count { it }
-        status.text = "Volume ${"%.3f".format(Locale.US, r.first)} m³ · ${"%.0f".format(Locale.US, r.first * density)} kg · Leitura: ${locked * 100 / (gridX * gridY)}%${if (locked > 500) " OK" else ""}\n" +
+        status.text = "Volume ${"%.3f".format(Locale.US, r.first)} m³ · ${"%.0f".format(Locale.US, r.first * density)} kg · Leitura: $pct%${if (pct >= 50) " OK" else ""}\n" +
             "altura média ${"%.2f".format(Locale.US, r.second)} m · pico ${"%.2f".format(Locale.US, r.third)} m · $baseTxt"
     }
 
-
     private fun denseVolume(pts: List<FloatArray>): Triple<Double, Double, Double>? {
-        val heights = filledHeights().filter { it >= 0f }.map { max(0f, it).toDouble() }.sorted()
-        if (heights.size < gridX * gridY / 5) return null // menos de 20% da base mapeada
-        val base = baseFrame(pts.take(4)) ?: return null
+        val f = polygonFrame(pts) ?: return null
+        val mask = insideCells(f)
+        val insideTotal = mask.count { it }
+        if (insideTotal == 0) return null
+        val filled = filledHeights(f)
+        val heights = filled.indices
+            .filter { mask[it] && filled[it] >= 0f }
+            .map { max(0f, filled[it]).toDouble() }.sorted()
+        if (heights.size < insideTotal / 5) return null // menos de 20% da banca mapeada
         val avgH = heights.average()
         val maxH = heights[min(heights.size - 1, (heights.size * 0.98).toInt())]
-        return Triple(base.lenX * base.lenZ * avgH, avgH, maxH)
+        // volume so da area do poligono (nao do retangulo em volta)
+        return Triple(f.area * avgH, avgH, maxH)
     }
 
-    // volume sobre a base: eixos pelos cantos, altura = distancia ao plano
+    // Reserva sem depth: pontos altos tocados, grade recortada pelo poligono.
     private fun computeVolume(pts: List<FloatArray>): Triple<Double, Double, Double>? {
-        val base = baseFrame(pts.take(4)) ?: return null
-        val (o, ex, ez, up, lenX, lenZ) = base
-        val samples = pts.drop(4).map { p ->
-            val d = sub(p, o)
-            Triple(dot(d, ex) / lenX, dot(d, ez) / lenZ, dot(d, up).coerceIn(0.0, 0.60))
-        }.toMutableList()
-        listOf(0.0 to 0.0, 1.0 to 0.0, 1.0 to 1.0, 0.0 to 1.0, 0.5 to 0.0, 0.5 to 1.0, 0.0 to 0.5, 1.0 to 0.5)
-            .forEach { samples.add(Triple(it.first, it.second, 0.0)) }
-        val gx = gridX; val gy = gridY; var sum = 0.0; var maxH = 0.0
-        for (j in 0 until gy) for (i in 0 until gx) {
-            val u = (i + 0.5) / gx; val v = (j + 0.5) / gy
+        val f = polygonFrame(pts) ?: return null
+        val mask = insideCells(f)
+        val samples = pts.drop(4)
+            .filter { f.insideXZ(it[0], it[2]) }
+            .map { p ->
+                val d = sub(p, f.o)
+                Triple((dot(d, f.ex) - f.uMin) / (f.uMax - f.uMin),
+                    (dot(d, f.ez) - f.vMin) / (f.vMax - f.vMin),
+                    dot(d, f.up).coerceIn(0.0, 0.50))
+            }.toMutableList()
+        if (samples.isEmpty()) return null
+        // borda da cuba = altura zero nos vertices e meios de aresta
+        val ring = f.poly.map { p ->
+            val d = sub(p, f.o)
+            (dot(d, f.ex) - f.uMin) / (f.uMax - f.uMin) to (dot(d, f.ez) - f.vMin) / (f.vMax - f.vMin)
+        }
+        ring.forEach { samples.add(Triple(it.first, it.second, 0.0)) }
+        for (i in ring.indices) {
+            val a = ring[i]; val b = ring[(i + 1) % ring.size]
+            samples.add(Triple((a.first + b.first) / 2, (a.second + b.second) / 2, 0.0))
+        }
+        var sum = 0.0; var maxH = 0.0; var cells = 0
+        for (j in 0 until gridY) for (i in 0 until gridX) {
+            if (!mask[j * gridX + i]) continue
+            val u = (i + 0.5) / gridX; val v = (j + 0.5) / gridY
             var ws = 0.0; var hs = 0.0
             for (p in samples) {
                 val w = 1.0 / ((p.first - u) * (p.first - u) + (p.second - v) * (p.second - v) + 0.002)
                 ws += w; hs += w * p.third
             }
-            val h = hs / ws; sum += h; maxH = max(maxH, h)
+            val h = hs / ws; sum += h; maxH = max(maxH, h); cells++
         }
-        val avgH = sum / (gx * gy)
-        return Triple(lenX * lenZ * avgH, avgH, maxH)
+        if (cells == 0) return null
+        val avgH = sum / cells
+        return Triple(f.area * avgH, avgH, maxH)
     }
 
     private fun sub(a: FloatArray, b: FloatArray) = floatArrayOf(a[0] - b[0], a[1] - b[1], a[2] - b[2])
