@@ -250,10 +250,10 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         cam.getViewMatrix(viewM, 0); cam.getProjectionMatrix(projM, 0, 0.05f, 30f)
         Matrix.multiplyMM(mvpM, 0, projM, 0, viewM, 0)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-        GLES20.glUseProgram(lineProgram)
-        val pPos = GLES20.glGetAttribLocation(lineProgram, "aPos")
-        val pMvp = GLES20.glGetUniformLocation(lineProgram, "uMvp")
-        val pCol = GLES20.glGetUniformLocation(lineProgram, "uColor")
+        GLES20.glUseProgram(ptProgram)
+        val pPos = GLES20.glGetAttribLocation(ptProgram, "aPos")
+        val pMvp = GLES20.glGetUniformLocation(ptProgram, "uMvp")
+        val pCol = GLES20.glGetUniformLocation(ptProgram, "uColor")
         GLES20.glUniformMatrix4fv(pMvp, 1, false, mvpM, 0)
         synchronized(anchors) {
             anchors.forEachIndexed { i, a ->
@@ -271,9 +271,8 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         drawSheet()
     }
 
-    // Lencol 3D topografico: malha continua 48x48 sobre a pilha, cor por
-    // altura (marrom no fundo, verde no meio, branco no topo). Celula
-    // travada = solida; ainda lendo = semitransparente.
+    // Relevo topografico 48x48 recortado pelo poligono, cor por altura em
+    // gradiente (sem branco). Celula travada = solida; lendo = translucida.
     // Celulas cujo centro cai DENTRO do poligono da banca (clip).
     private fun insideCells(f: PolyFrame): BooleanArray {
         val mask = BooleanArray(gridX * gridY)
@@ -352,10 +351,10 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         val linePts = if (ring.size >= 3) ring + ring.first() else ring
         val lv = FloatArray(linePts.size * 3)
         linePts.forEachIndexed { i, pt -> lv[i * 3] = pt[0]; lv[i * 3 + 1] = pt[1]; lv[i * 3 + 2] = pt[2] }
-        GLES20.glUseProgram(ptProgram)
-        val pPos = GLES20.glGetAttribLocation(ptProgram, "aPos")
-        val pMvp = GLES20.glGetUniformLocation(ptProgram, "uMvp")
-        val pCol = GLES20.glGetUniformLocation(ptProgram, "uColor")
+        GLES20.glUseProgram(lineProgram)
+        val pPos = GLES20.glGetAttribLocation(lineProgram, "aPos")
+        val pMvp = GLES20.glGetUniformLocation(lineProgram, "uMvp")
+        val pCol = GLES20.glGetUniformLocation(lineProgram, "uColor")
         GLES20.glUniformMatrix4fv(pMvp, 1, false, mvpM, 0)
         GLES20.glUniform4f(pCol, 1f, 0.55f, 0.05f, 1f)
         val buf = floatBufferOf(*lv)
@@ -457,14 +456,14 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                         val pc = floatArrayOf((u - cx) * z / fx, -(v - cy) * z / fy, -z)
                         val pw = camPose.transformPoint(pc)
                         val d = sub(pw, f.o)
-                        val u = dot(d, f.ex); val v = dot(d, f.ez)
+                        val gu = dot(d, f.ex); val gv = dot(d, f.ez)
                         val h = dot(d, f.up)
                         // CLIP: so depth DENTRO do poligono da banca e altura
                         // plausivel de monte (ate 50 cm); corredor, vizinha e
                         // pessoa ficam fora da grade e do volume.
                         if (h in -0.02..0.50 && f.insideXZ(pw[0], pw[2])) {
-                            val gx = min(gridX - 1, max(0, ((u - f.uMin) / (f.uMax - f.uMin) * gridX).toInt()))
-                            val gy = min(gridY - 1, max(0, ((v - f.vMin) / (f.vMax - f.vMin) * gridY).toInt()))
+                            val gx = min(gridX - 1, max(0, ((gu - f.uMin) / (f.uMax - f.uMin) * gridX).toInt()))
+                            val gy = min(gridY - 1, max(0, ((gv - f.vMin) / (f.vMax - f.vMin) * gridY).toInt()))
                             val cell = gy * gridX + gx
                             val hf = max(0.0, h).toFloat()
                             if (!depthLocked[cell]) {
