@@ -328,13 +328,13 @@ function resetAll(){if(prompt('Para apagar todos os dados, digite APAGAR:')!=='A
 function voiceMatchesSection(){let es=Object.entries(state.matches);if(!es.length)return `<div class="sectionlabel">APRENDIZADO DE VOZ</div><div class="empty"><strong>Nada aprendido ainda</strong>Quando a voz ficar na dúvida e você escolher o produto certo, o jeito que você falou fica salvo aqui.</div>`;
  return `<div class="sectionlabel">APRENDIZADO DE VOZ · ${es.length}</div><div class="productlist">${es.map(([k,id])=>{let pr=product(id);return `<div class="productrow"><div class="info"><div class="name">\u201C${esc(k)}\u201D</div><div class="sub">\u2192 ${esc(pr?pr.name:'(produto removido)')}</div></div><button class="mini danger" aria-label="Esquecer" onclick="forgetVoiceMatch('${esc(k)}')">${ico('trash','sm')}</button></div>`}).join('')}</div><p class="tiny muted" style="margin-top:8px">O jeito que você falou fica salvo e vale também para a conferência de NF-e. Toque na lixeira para o app esquecer.</p>`}
 function forgetVoiceMatch(k){let id=state.matches[k];delete state.matches[k];let pr=product(id);if(pr&&pr.aliases)pr.aliases=pr.aliases.filter(a=>norm(a)!==k);persist();render();toast('Associação esquecida')}
-function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.9.6. Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
+function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.9.7. Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
 
 // ---------- Modais e menu ----------
 function showModal(title,body,extra=''){modal=title;$('#portal').innerHTML=`<div class="overlay" onclick="closeModal()"><div class="modal ${extra}" onclick="event.stopPropagation()" role="dialog"><div class="row between modalheader"><div><div class="eyebrow">FLV · OPERAÇÃO</div><h2>${title}</h2></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${body}</div></div>`}
 function closeModal(){stopCamera();if(typeof stopBalanceCapture==='function'&&balanceStream)stopBalanceCapture();if(typeof stopLiveRelief==='function'&&liveRelief.stream)stopLiveRelief();$('#portal').innerHTML='';modal='';selected=null;activeInvoice=null;pendingVoiceCmd=null;if(typeof drainVoiceQueue==='function')setTimeout(drainVoiceQueue,80)}
 function openDrawer(){let names=[['stock','box','Contagem de Estoque','Contar câmara, gôndola e depósito'],['order','cart','Realizar Pedido','Montar o pedido do dia'],['pickup','check','Pegar no Depósito','O que falta na loja · marcar o que pegou'],['balance','camera','Balanço · Inventário','Inventário com câmera, separado do estoque'],['history','history','Contagens','Histórico e fechamentos 00h'],['products','book','Produtos','Dicionário e capacidades'],['invoice','fileText','Conferência NF-e','Ler XML e comparar pedido'],['settings','settings','Configurações','Backup e aparência']];
- $('#portal').innerHTML=`<div class="drawerbg" onclick="closeModal()"><nav class="drawer" onclick="event.stopPropagation()"><div class="row between" style="margin-bottom:18px"><div class="row"><div class="tile" style="background:var(--btn);color:#fff">${ico('box')}</div><div><strong>FLV Mobile</strong><div class="eyebrow">HORTIFRÚTI</div></div></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${names.map(([id,i,n,d])=>`<button class="navitem ${page===id?'active':''}" onclick="setPage('${id}')"><span class="navico">${ico(i)}</span><span><b>${n}</b><small>${d}</small></span></button>`).join('')}<div style="flex:1"></div><button class="outline full btnlabel" style="margin-top:14px" onclick="state.settings.dark=!state.settings.dark;persist();render();openDrawer()">${state.settings.dark?ico('sun','sm'):ico('moon','sm')}<span>Modo ${state.settings.dark?'Claro':'Escuro'}</span></button><div class="tiny muted" style="text-align:center;margin-top:14px">Dados salvos no aparelho · v4.9.6</div></nav></div>`}
+ $('#portal').innerHTML=`<div class="drawerbg" onclick="closeModal()"><nav class="drawer" onclick="event.stopPropagation()"><div class="row between" style="margin-bottom:18px"><div class="row"><div class="tile" style="background:var(--btn);color:#fff">${ico('box')}</div><div><strong>FLV Mobile</strong><div class="eyebrow">HORTIFRÚTI</div></div></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${names.map(([id,i,n,d])=>`<button class="navitem ${page===id?'active':''}" onclick="setPage('${id}')"><span class="navico">${ico(i)}</span><span><b>${n}</b><small>${d}</small></span></button>`).join('')}<div style="flex:1"></div><button class="outline full btnlabel" style="margin-top:14px" onclick="state.settings.dark=!state.settings.dark;persist();render();openDrawer()">${state.settings.dark?ico('sun','sm'):ico('moon','sm')}<span>Modo ${state.settings.dark?'Claro':'Escuro'}</span></button><div class="tiny muted" style="text-align:center;margin-top:14px">Dados salvos no aparelho · v4.9.7</div></nav></div>`}
 
 
 // ---------- Pegar no Depósito (lista de reposição com check) ----------
@@ -355,7 +355,7 @@ function renderPickup(){
   <button class="${voiceActive&&pickupVoiceMode==='add'?'primary':'outline'} btnlabel" style="padding:14px 8px" onclick="toggleVoice('add')">${ico(voiceActive&&pickupVoiceMode==='add'?'stop':'mic','sm')}<span>${voiceActive&&pickupVoiceMode==='add'?'Parar de anotar':'1 · Anotar na lista'}</span></button>
   <button class="${voiceActive&&pickupVoiceMode==='check'?'primary':'outline'} btnlabel" style="padding:14px 8px" onclick="toggleVoice('check')">${ico(voiceActive&&pickupVoiceMode==='check'?'stop':'check','sm')}<span>${voiceActive&&pickupVoiceMode==='check'?'Parar conferência':'2 · Conferência por voz'}</span></button>
  </div>
- <div class="hint inline-icon">${ico('spark','sm')}<span><b>1 · Anotar:</b> “tomate longa vida duas caixas, batata dois sacos” cai direto na lista. <b>2 · Conferência (mãos livres, no depósito):</b> fale “peguei tomate longa vida”, “não peguei batata” ou pergunte <b>“o que está faltando, Leônidas?”</b> — eu marco o Vzinho e respondo falando. Deixe o app aberto com a tela acesa (seguro a tela ligada na conferência); pode guardar o celular no bolso assim.</span></div>
+ <div class="hint inline-icon">${ico('spark','sm')}<span><b>1 · Anotar:</b> “tomate longa vida duas caixas, batata dois sacos” cai direto na lista. <b>2 · Conferência (mãos livres, no depósito):</b> toque no botão e já fale “peguei tomate longa vida”, “não peguei batata” ou pergunte <b>“o que está faltando?”</b> — marco o Vzinho com apito e respondo falando só o nome dos itens. Deixe o app aberto com a tela acesa (seguro a tela ligada na conferência); pode guardar o celular no bolso assim.</span></div>
  <button class="outline full btnlabel" style="margin-top:8px" onclick="speakPickupMissing()">${ico('spark','sm')}<span>Ouvir o que está faltando</span></button>
  ${pickupQuery?`<div class="productlist" style="margin-bottom:10px">${found.length?found.map(p=>`<div class="productrow clickrow" onclick="openPickupAdd('${p.id}')"><div class="tile">${ico('plus')}</div><div class="info"><div class="name">${esc(p.name)}</div><div class="sub">${esc(p.code||'Sem código')} · ${esc(p.unit)}${p.capacity?' · '+fmt(p.capacity)+' por emb.':''}</div></div><span class="muted">${ico('chevRight','sm')}</span></div>`).join(''):'<div class="empty">Nenhum produto encontrado com esse nome ou código.</div>'}</div>`:''}
  ${list.length?`<div class="productlist">${list.map(i=>{let p=product(i.pid);if(!p)return '';
@@ -417,11 +417,10 @@ function removePickup(id){state.pickup=pickupList().filter(x=>x.id!==id);persist
 function uncheckPickup(){pickupList().forEach(i=>i.done=false);persist();render();toast('Checks desmarcados')}
 function clearPicked(){state.pickup=pickupList().filter(i=>!i.done);persist();render();toast('Pegos removidos da lista')}
 function clearPickup(){if(!pickupList().length)return;if(!confirm('Limpar a lista inteira do depósito?'))return;state.pickup=[];persist();render();toast('Lista limpa')}
-
 // ---------- Conferência por voz do depósito (2ª sessão de áudio) ----------
 // Sessão 1 (anotar): fala produto+quantidade e cai na lista.
 // Sessão 2 (conferência): mãos livres no depósito — "peguei tomate" marca o
-// Vzinho, "não peguei batata" desmarca, e "o que está faltando, Leônidas?"
+// Vzinho, "não peguei batata" desmarca, e "o que está faltando?"
 // faz o app responder FALANDO o que falta (síntese de voz pt-BR). Enquanto o
 // app fala, a escuta pausa para ele não ouvir a própria voz, e volta sozinha.
 function voiceModeLabel(){return page==='pickup'?(pickupVoiceMode==='check'?'Conferência · Ouvindo':'Anotar · Ouvindo'):'Ouvindo'}
@@ -453,17 +452,36 @@ function speakPickup(text){
   speechSynthesis.speak(u);
  }catch(e){pickupSpeaking=false}
 }
+
+// Nome curto para falar rápido: mercadoria + variedade (manga palmer, maçã
+// fuji, batata doce, alho a granel, tomate longa vida), sem embalagem,
+// unidade, peso nem qualidade genérica (extra, lavada, tipo...). Máx. 3
+// palavras — o resto do cadastro ele já sabe.
+function pickupShortName(p){
+ if(!p)return 'produto';
+ let drop=new Set(['EXTRA','TIPO','LAVADA','LAVADO','SELECIONADA','SELECIONADO','PREMIUM','ESPECIAL','COMUM','GRAUDA','GRAUDO','MIUDA','MIUDO']);
+ // Embalagem/unidade/peso saem; origem fica (alho importado, cebola nacional)
+ let pack=new Set(['KG','KGS','QUILO','QUILOS','CX','CAIXA','CAIXAS','UN','UND','UNIDADE','UNIDADES','BD','BALDE','FD','FARDO','SC','SACO','SACOS','PCT','PACOTE','PACOTES']);
+ let w=String(p.name).split(/[^\p{L}\p{N}]+/u).filter(Boolean); // mantém os acentos p/ voz falar certo
+ while(w.length>1){
+  let last=norm(w[w.length-1]);
+  if(last==='GRANEL'&&norm(w[w.length-2])==='A')break; // alho a granel fica
+  if(pack.has(last)||/^\d+(KG|G|UN|CX|SC|BD|FD)?$/.test(last))w.pop();else break;
+ }
+ w=w.filter(x=>!drop.has(norm(x)));
+ return w.slice(0,3).join(' ').toLowerCase()||p.name.toLowerCase();
+}
 function speakPickupMissing(){
  let list=pickupList(),left=list.filter(i=>!i.done);
  if(!list.length)return speakPickup('A lista do depósito está vazia.');
  if(!left.length)return speakPickup('Tudo pego! Não está faltando nada. Pode voltar pra loja.');
  // Só o nome do item, sem quantidade nem unidade (pedido do João)
- speakPickup('Está faltando: '+left.map(i=>{let pr=product(i.pid);return pr?pr.name.toLowerCase():'produto'}).join(', ')+'.');
+ speakPickup('Está faltando: '+left.map(i=>pickupShortName(product(i.pid))).join(', ')+'.');
 }
 function speakPickupDone(){
  let done=pickupList().filter(i=>i.done);
  if(!done.length)return speakPickup('Você ainda não pegou nenhum item da lista.');
- speakPickup('Já pegou: '+done.map(i=>{let pr=product(i.pid);return pr?pr.name.toLowerCase():'produto'}).join(', ')+'.');
+ speakPickup('Já pegou: '+done.map(i=>pickupShortName(product(i.pid))).join(', ')+'.');
 }
 // Quais itens da lista a frase menciona? Só olha a lista do depósito (não o
 // catálogo inteiro): nome/apelido inteiro, 2+ palavras do nome, ou 1 palavra
@@ -519,7 +537,7 @@ function handlePickupCheckVoice(s){
    totalText:leftTxt,
    undo:()=>{changed.forEach(i=>i.done=!i.done);persist();render()}});
   // Sem fala ao marcar (pedido do João): só o check — Vzinho, balão e apito.
-  // A voz fica só para responder "o que está faltando, Leônidas?".
+  // A voz fica só para responder "o que está faltando?".
   if(!left){playTone(1046,.25,.14);playTone(1568,.4,.22)}
   toast((allDone?'Pego ✓ ':allUndone?'Não pego · ':'Conferido ✓ ')+names+' · '+leftTxt);
   return;
@@ -531,7 +549,7 @@ function handlePickupCheckVoice(s){
   return;
  }
  if(ambig.length){
-  let names=[...new Set(ambig.map(i=>{let p=product(i.pid);return p?p.name.toLowerCase():''}).filter(Boolean))];
+  let names=[...new Set(ambig.map(i=>pickupShortName(product(i.pid))))];
   speakPickup('Qual deles? Na lista tem: '+names.join(' e ')+'. Fale o nome completo.');
   return;
  }
@@ -539,7 +557,7 @@ function handlePickupCheckVoice(s){
  // depósito não vira resposta do app.
  if(/\b(peguei|pego|pegou|nao peguei|desmarcar|leonidas)\b/.test(joined)){
   soundError();
-  speakPickup(pickupList().length?'Não achei esse produto na lista do depósito. Fale de novo, ou pergunte: o que está faltando, Leônidas?':'A lista do depósito está vazia.');
+  speakPickup(pickupList().length?'Não achei esse produto na lista do depósito. Fale de novo, ou pergunte: o que está faltando?':'A lista do depósito está vazia.');
  }
 }
 
@@ -1402,7 +1420,7 @@ async function sendGeminiAudio(wav,pageAtSpeak){
  let checkMode=pageAtSpeak==='pickup'&&pickupVoiceMode==='check';
  if(checkMode)catalog=pickupList().map(i=>product(i.pid)?.name).filter(Boolean).join('; ');
  let prompt=checkMode
-  ?`Conferência de depósito de hortifrúti no Brasil. Transcreva em português exatamente o comando falado, como "peguei tomate longa vida", "não peguei batata" ou "o que está faltando, Leônidas?". Produtos da lista: ${catalog}. Não invente. Responda só JSON: {"transcricao":"...","lancamentos":[]}`
+  ?`Conferência de depósito de hortifrúti no Brasil. Transcreva em português exatamente o comando falado, como "peguei tomate longa vida", "não peguei batata" ou "o que está faltando?". Produtos da lista: ${catalog}. Não invente. Responda só JSON: {"transcricao":"...","lancamentos":[]}`
   :`Hortifrúti no Brasil, fala rápida de contagem/pedido. Transcreva em português e extraia produto+quantidade+unidade de cada lançamento. Produtos possíveis: ${catalog}. Unidade: KG, CX, UN, BD, FD ou SC (null se não falada). Não invente: se não entender, lancamentos vazio. Responda só JSON: {"transcricao":"...","lancamentos":[{"produto":"NOME DA LISTA","quantidade":5,"unidade":"CX"}]}`;
  let t0=performance.now();
  try{
@@ -1684,12 +1702,12 @@ function toggleVoice(mode){
   if(voiceActive&&pickupVoiceMode===mode){stopVoiceSession();toast(mode==='check'?'Conferência encerrada':'Escuta encerrada');return}
   pickupVoiceMode=mode;
   if(voiceActive){render();updateVoiceUI();
-   if(mode==='check'){requestPickupWakeLock();speakPickup('Conferência por voz. Fale peguei e o produto, ou pergunte: o que está faltando, Leônidas?')}
+   if(mode==='check'){requestPickupWakeLock();playTone(880,0,.1);toast('Conferência ouvindo · pode falar')}
    else toast('Sessão de anotar na lista · fale produto e quantidade');
    return}
  }else if(voiceActive){stopVoiceSession();toast('Escuta encerrada');return}
  if(voiceEngine()==='gemini'){ensureAudio();startGeminiVoice();
-  if(page==='pickup'&&pickupVoiceMode==='check'){requestPickupWakeLock();setTimeout(()=>{if(voiceActive)speakPickup('Conferência por voz. Fale peguei e o produto, ou pergunte: o que está faltando, Leônidas?')},700)}
+  if(page==='pickup'&&pickupVoiceMode==='check'){requestPickupWakeLock();toast('Conferência ouvindo · pode falar')}
   return}
  if(!window.isSecureContext){toast('Microfone: abra o aplicativo por HTTPS (ou localhost) e autorize a permissão do navegador.');return}
  let SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){toast('Reconhecimento de voz indisponível neste navegador. Use o Chrome para Android.');return}
@@ -1715,7 +1733,7 @@ function toggleVoice(mode){
   if(['not-allowed','service-not-allowed','audio-capture'].includes(e.error)){stopVoiceSession();showModal('Microfone bloqueado',`<div class="notice">Não foi possível usar o microfone (<b>${esc(e.error)}</b>). Abra o aplicativo por HTTPS, permita o microfone nas configurações do Chrome/Android e verifique se o serviço de voz está disponível (pode exigir internet).</div><button class="primary full" style="margin-top:12px" onclick="closeModal()">Entendi</button>`)}
   else{voiceStatus='reconnecting';updateVoiceUI();scheduleVoiceRestart(e.error==='network'?800:250)}};
  voice.onend=()=>{voiceStarting=false;if(!voiceActive)return;flushVoiceInterim();voiceStatus='reconnecting';updateVoiceUI();scheduleVoiceRestart(250)};
- voiceActive=true;voiceStatus='listening';startVoiceRecognition();render();playTone(740,0,.09);if(page==='pickup'&&pickupVoiceMode==='check'){requestPickupWakeLock();speakPickup('Conferência por voz. Fale peguei e o produto, ou pergunte: o que está faltando, Leônidas?')}else toast(page==='pickup'?'Anotando na lista · fale produto e quantidade':'Escuta contínua ativada · fale rápido, vários itens de uma vez')}
+ voiceActive=true;voiceStatus='listening';startVoiceRecognition();render();playTone(740,0,.09);if(page==='pickup'&&pickupVoiceMode==='check'){requestPickupWakeLock();toast('Conferência ouvindo · pode falar')}else toast(page==='pickup'?'Anotando na lista · fale produto e quantidade':'Escuta contínua ativada · fale rápido, vários itens de uma vez')}
 function processVoiceCmd(cmd){
  if(cmd.page&&cmd.page!==page)return true;
  let r=resolveVoiceCmd(cmd);
