@@ -37,6 +37,9 @@ import com.google.ar.core.TrackingState
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.nio.ShortBuffer
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
@@ -46,7 +49,7 @@ import kotlin.math.sqrt
 import java.util.EnumSet
 import java.util.Locale
 
-// FLV Scanner AR v1.6: relevo AO VIVO desde o 1o ponto, recortado (clip)
+// FLV Scanner AR v1.7: relevo AO VIVO desde o 1o ponto, recortado (clip)
 // pelo poligono dos cantos da banca. 1 ponto = marcador, 2 = linha,
 // 3 = triangulo ja com relevo dentro, 4 = quadrilatero completo.
 // Nenhum triangulo da malha sai do poligono (nada sobre corredor/vizinha).
@@ -73,13 +76,73 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private val depthSampleIdx = IntArray(gridX * gridY)
     private val depthRejectStreak = IntArray(gridX * gridY)
     private val depthLocked = BooleanArray(gridX * gridY) // estavel (nao congelado)
+    // v1.7 (performance): a MEDICAO continua na grade 48x48 acima. So o
+    // desenho usa 32x32 celulas (33x33 vertices), reconstruido no maximo a
+    // cada 125 ms numa thread de fundo, com double-buffer e buffers GL
+    // pre-alocados. A camera continua desenhando a cada frame.
+    private val renderGridX = 32
+    private val renderGridY = 32
+    private val renderVertsX = renderGridX + 1
+    private val renderVertsY = renderGridY + 1
+    private val meshUpdateIntervalNs = 125_000_000L
+    private val meshExecutor = Executors.newSingleThreadExecutor()
+    private val meshBuildInFlight = AtomicBoolean(false)
+    @Volatile private var meshGeneration = 0
+    @Volatile private var meshDirty = true
+    private var lastMeshBuildNs = 0L
+    private var lastStatusNs = 0L
+    private class MeshData(vertexCount: Int, indexCapacity: Int) {
+        val verts = FloatArray(vertexCount * 3)
+        val colors = FloatArray(vertexCount * 4)
+        val indices = ShortArray(indexCapacity)
+        val baseVerts = FloatArray(6 * 3)
+        val baseColors = FloatArray(6 * 4)
+        val lineVerts = FloatArray(5 * 3)
+        @Volatile var generation = -1
+        @Volatile var anchorCount = 0
+        @Volatile var indexCount = 0
+        @Volatile var baseVertexCount = 0
+        @Volatile var lineVertexCount = 0
+    }
+    private val meshBuffers = arrayOf(
+        MeshData(renderVertsX * renderVertsY, renderGridX * renderGridY * 6),
+        MeshData(renderVertsX * renderVertsY, renderGridX * renderGridY * 6))
+    @Volatile private var activeMeshIndex = 0
+    private var uploadedMeshGeneration = -1
+    private var uploadedMeshIndex = -1
+    // Snapshot reutilizado p/ a thread da malha (sem alocar por rebuild).
+    private val meshSnapshotDepth = FloatArray(gridX * gridY)
+    private val meshSnapshotLocked = BooleanArray(gridX * gridY)
+    private val meshSnapshotPts = FloatArray(4 * 3)
+    private var meshSnapshotCount = 0
+    private var meshSnapshotGeneration = -1
+    // Scratch primitivo (sem listas/objetos por celula).
+    private val workerMask = BooleanArray(gridX * gridY)
+    private val workerFilled = FloatArray(gridX * gridY)
+    private val workerSmooth = FloatArray(gridX * gridY)
+    private val uiMask = BooleanArray(gridX * gridY)
+    private val uiFilled = FloatArray(gridX * gridY)
+    private val uiSmooth = FloatArray(gridX * gridY)
+    private val glMask = BooleanArray(gridX * gridY)
+    private val workerMedian = FloatArray(9)
+    private val uiMedian = FloatArray(9)
+    private val colorStopH = floatArrayOf(0.00f, 0.08f, 0.16f, 0.24f, 0.32f, 0.40f, 0.45f)
+    private val colorStopR = floatArrayOf(0.50f, 0.42f, 0.08f, 0.45f, 0.98f, 0.98f, 0.92f)
+    private val colorStopG = floatArrayOf(0.34f, 0.52f, 0.78f, 0.88f, 0.85f, 0.52f, 0.20f)
+    private val colorStopB = floatArrayOf(0.17f, 0.16f, 0.28f, 0.22f, 0.15f, 0.10f, 0.12f)
+    private val sampleScratch = IntArray(25)
+    private val temporalScratch = FloatArray(8)
+    private val heightScratch = FloatArray(gridX * gridY)
+    private val camMatrix = FloatArray(16)
+    private val invCamMatrix = FloatArray(16)
+    private var anchorScratch = FloatArray(64 * 3)
     private var centerAnchor: Anchor? = null
     private fun resetDepth() {
         depthCells.fill(-1f); depthSamples.fill(-1f)
         depthSampleCount.fill(0); depthSampleIdx.fill(0)
         depthRejectStreak.fill(0); depthLocked.fill(false)
     }
-    private var depthFrameCount = 0
+    private var lastDepthNs = 0L
     private var product = ""
     private var density = 350.0
 
@@ -99,7 +162,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v1.6 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v1.7 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -107,7 +170,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v1.6"
+            text = "Scanner v1.7"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -136,10 +199,15 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         super.onConfigurationChanged(newConfig)
         glView.layoutParams = glLayoutParams()
     }
+    private fun invalidateMesh() {
+        meshGeneration++
+        meshDirty = true
+        lastMeshBuildNs = 0L
+    }
     private fun clearPoints() {
         synchronized(anchors) { anchors.forEach { it.detach() }; anchors.clear() }
         centerAnchor?.detach(); centerAnchor = null
-        resetDepth(); lastResult = null
+        resetDepth(); lastResult = null; invalidateMesh()
         status.text = "Pontos limpos. Toque nos 4 cantos da BORDA da cuba, não no produto."
     }
     private fun undoPoint() {
@@ -149,6 +217,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         // desfazer volta um estagio e o relevo recomeca na hora no poligono menor
         if (total < 4) { centerAnchor?.detach(); centerAnchor = null; resetDepth(); lastResult = null }
+        invalidateMesh()
         updateStatus()
     }
 
@@ -193,14 +262,25 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     }
 
     override fun onPause() { super.onPause(); glView.onPause(); session?.pause() }
+    override fun onDestroy() { meshExecutor.shutdownNow(); super.onDestroy() }
 
     // ---------- render ----------
     private var bgProgram = 0; private var ptProgram = 0; private var meshProgram = 0; private var lineProgram = 0
-    private val quadPos = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
-    private val quadUv = FloatArray(8)
     private val quad: FloatBuffer = floatBufferOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
     private var quadUvBuf: FloatBuffer = floatBufferOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
     private val viewM = FloatArray(16); private val projM = FloatArray(16); private val mvpM = FloatArray(16)
+    // Locations em cache + buffers diretos pre-alocados (zero alocacao/frame).
+    private var bgAPos = -1; private var bgAUv = -1
+    private var ptAPos = -1; private var ptUMvp = -1; private var ptUColor = -1
+    private var meshAPos = -1; private var meshAColor = -1; private var meshUMvp = -1
+    private var lineAPos = -1; private var lineUMvp = -1; private var lineUColor = -1
+    private val pointBuffer: FloatBuffer = directFloatBuffer(64 * 3)
+    private val meshVertexBuffer: FloatBuffer = directFloatBuffer(renderVertsX * renderVertsY * 3)
+    private val meshColorBuffer: FloatBuffer = directFloatBuffer(renderVertsX * renderVertsY * 4)
+    private val meshIndexBuffer: ShortBuffer = directShortBuffer(renderGridX * renderGridY * 6)
+    private val baseVertexBuffer: FloatBuffer = directFloatBuffer(6 * 3)
+    private val baseColorBuffer: FloatBuffer = directFloatBuffer(6 * 4)
+    private val lineVertexBuffer: FloatBuffer = directFloatBuffer(5 * 3)
 
     override fun onSurfaceCreated(gl: GL10?, cfg: EGLConfig?) {
         GLES20.glClearColor(0f, 0f, 0f, 1f)
@@ -230,6 +310,18 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             "void main(){gl_Position=uMvp*vec4(aPos,1.0); gl_PointSize=26.0;}",
             "precision mediump float; uniform vec4 uColor;" +
             "void main(){vec2 d=gl_PointCoord-vec2(0.5); if(dot(d,d)>0.25) discard; gl_FragColor=uColor;}")
+        bgAPos = GLES20.glGetAttribLocation(bgProgram, "aPos")
+        bgAUv = GLES20.glGetAttribLocation(bgProgram, "aUv")
+        ptAPos = GLES20.glGetAttribLocation(ptProgram, "aPos")
+        ptUMvp = GLES20.glGetUniformLocation(ptProgram, "uMvp")
+        ptUColor = GLES20.glGetUniformLocation(ptProgram, "uColor")
+        meshAPos = GLES20.glGetAttribLocation(meshProgram, "aPos")
+        meshAColor = GLES20.glGetAttribLocation(meshProgram, "aColor")
+        meshUMvp = GLES20.glGetUniformLocation(meshProgram, "uMvp")
+        lineAPos = GLES20.glGetAttribLocation(lineProgram, "aPos")
+        lineUMvp = GLES20.glGetUniformLocation(lineProgram, "uMvp")
+        lineUColor = GLES20.glGetUniformLocation(lineProgram, "uColor")
+        uploadedMeshGeneration = -1; uploadedMeshIndex = -1
     }
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
@@ -247,217 +339,307 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // fundo da camera
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
         GLES20.glUseProgram(bgProgram)
-        val aPos = GLES20.glGetAttribLocation(bgProgram, "aPos")
-        val aUv = GLES20.glGetAttribLocation(bgProgram, "aUv")
         try {
+            quad.position(0)
             frame.transformCoordinates2d(
-                Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES, floatBufferOf(*quadPos),
+                Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES, quad,
                 Coordinates2d.TEXTURE_NORMALIZED, quadUvBuf)
         } catch (e: Exception) {}
-        quad.position(0); GLES20.glEnableVertexAttribArray(aPos)
-        GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, quad)
-        quadUvBuf.position(0); GLES20.glEnableVertexAttribArray(aUv)
-        GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, 0, quadUvBuf)
+        quad.position(0); GLES20.glEnableVertexAttribArray(bgAPos)
+        GLES20.glVertexAttribPointer(bgAPos, 2, GLES20.GL_FLOAT, false, 0, quad)
+        quadUvBuf.position(0); GLES20.glEnableVertexAttribArray(bgAUv)
+        GLES20.glVertexAttribPointer(bgAUv, 2, GLES20.GL_FLOAT, false, 0, quadUvBuf)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTextureId)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        GLES20.glDisableVertexAttribArray(aPos); GLES20.glDisableVertexAttribArray(aUv)
-        // pontos ancorados
+        GLES20.glDisableVertexAttribArray(bgAPos); GLES20.glDisableVertexAttribArray(bgAUv)
+        // pontos ancorados: um buffer so, no maximo 2 draw calls
         val cam = frame.camera
         if (cam.trackingState != TrackingState.TRACKING) return
         cam.getViewMatrix(viewM, 0); cam.getProjectionMatrix(projM, 0, 0.05f, 30f)
         Matrix.multiplyMM(mvpM, 0, projM, 0, viewM, 0)
-        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-        GLES20.glUseProgram(ptProgram)
-        val pPos = GLES20.glGetAttribLocation(ptProgram, "aPos")
-        val pMvp = GLES20.glGetUniformLocation(ptProgram, "uMvp")
-        val pCol = GLES20.glGetUniformLocation(ptProgram, "uColor")
-        GLES20.glUniformMatrix4fv(pMvp, 1, false, mvpM, 0)
-        synchronized(anchors) {
-            val cornerPts = anchors.map { it.pose.translation }
-            val snapY = if (cornerPts.size >= 2) rimY(cornerPts) else null
-            anchors.forEachIndexed { i, a ->
-                if (a.trackingState != TrackingState.TRACKING) return@forEachIndexed
-                val t = a.pose.translation
-                // canto desenhado no nivel da borda (snap), nao flutuando no monte
-                val drawY = if (i < 4 && snapY != null) snapY else t[1]
-                val buf = floatBufferOf(t[0], drawY, t[2])
-                GLES20.glEnableVertexAttribArray(pPos)
-                GLES20.glVertexAttribPointer(pPos, 3, GLES20.GL_FLOAT, false, 0, buf)
-                if (i < 4) GLES20.glUniform4f(pCol, 0.13f, 0.77f, 0.37f, 1f)
-                else GLES20.glUniform4f(pCol, 0.94f, 0.27f, 0.27f, 1f)
-                GLES20.glDrawArrays(GLES20.GL_POINTS, 0, 1)
-                GLES20.glDisableVertexAttribArray(pPos)
+        val anchorCount = snapshotAnchors()
+        if (anchorCount > 0) {
+            // canto desenhado no nivel da borda (snap), nao flutuando no monte
+            if (anchorCount >= 2) {
+                val snapY = rimYSnapshot(anchorScratch, anchorCount)
+                val corners = min(4, anchorCount)
+                for (i in 0 until corners) anchorScratch[i * 3 + 1] = snapY
             }
+            val drawCount = min(64, anchorCount)
+            pointBuffer.position(0); pointBuffer.put(anchorScratch, 0, drawCount * 3); pointBuffer.position(0)
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+            GLES20.glUseProgram(ptProgram)
+            GLES20.glUniformMatrix4fv(ptUMvp, 1, false, mvpM, 0)
+            GLES20.glEnableVertexAttribArray(ptAPos)
+            GLES20.glVertexAttribPointer(ptAPos, 3, GLES20.GL_FLOAT, false, 0, pointBuffer)
+            val cornerCount = min(4, drawCount)
+            GLES20.glUniform4f(ptUColor, 0.13f, 0.77f, 0.37f, 1f)
+            GLES20.glDrawArrays(GLES20.GL_POINTS, 0, cornerCount)
+            if (drawCount > cornerCount) {
+                GLES20.glUniform4f(ptUColor, 0.94f, 0.27f, 0.27f, 1f)
+                GLES20.glDrawArrays(GLES20.GL_POINTS, cornerCount, drawCount - cornerCount)
+            }
+            GLES20.glDisableVertexAttribArray(ptAPos)
         }
         drawSheet()
     }
 
-    // Relevo topografico 48x48 recortado pelo poligono, cor por altura em
+    // Copia as anchors p/ array primitivo reutilizado (sem map/listas/frame).
+    private fun snapshotAnchors(): Int = synchronized(anchors) {
+        if (anchors.size * 3 > anchorScratch.size) anchorScratch = FloatArray(anchors.size * 3)
+        for (i in anchors.indices) {
+            val t = anchors[i].pose.translation
+            anchorScratch[i * 3] = t[0]; anchorScratch[i * 3 + 1] = t[1]; anchorScratch[i * 3 + 2] = t[2]
+        }
+        anchors.size
+    }
+    private fun rimYSnapshot(pts: FloatArray, count: Int): Float {
+        val n = min(4, count)
+        var a = pts[1]; var b = Float.MAX_VALUE
+        for (i in 1 until n) {
+            val y = pts[i * 3 + 1]
+            if (y < a) { b = a; a = y } else if (y < b) b = y
+        }
+        return if (n >= 4) b else a
+    }
+
+    // Relevo topografico recortado pelo poligono, cor por altura em
     // gradiente (sem branco). Celula travada = solida; lendo = translucida.
     // Celulas cujo centro cai DENTRO do poligono da banca (clip).
-    private fun insideCells(f: PolyFrame): BooleanArray {
-        val mask = BooleanArray(gridX * gridY)
-        for (y in 0 until gridY) for (x in 0 until gridX) {
-            val (u, v) = f.cellUV(x, y, gridX, gridY)
-            val w = f.worldAt(u, v, 0f)
-            mask[y * gridX + x] = f.insideXZ(w[0], w[2])
+    private fun insideCells(f: PolyFrame, mask: BooleanArray) {
+        val du = (f.uMax - f.uMin) / gridX
+        val dv = (f.vMax - f.vMin) / gridY
+        for (y in 0 until gridY) {
+            val v = f.vMin + (y + 0.5) * dv
+            val baseX = f.o[0] + f.ez[0] * v
+            val baseZ = f.o[2] + f.ez[2] * v
+            for (x in 0 until gridX) {
+                val u = f.uMin + (x + 0.5) * du
+                val wx = (baseX + f.ex[0] * u).toFloat()
+                val wz = (baseZ + f.ex[2] * u).toFloat()
+                mask[y * gridX + x] = f.insideXZ(wx, wz)
+            }
         }
-        return mask
     }
-    private fun filledHeights(f: PolyFrame): FloatArray {
-        val mask = insideCells(f)
-        val out = depthCells.copyOf()
+    // Mesma matematica da v1.6 (micro-buraco + mediana espacial 3x3), mas
+    // com arrays primitivos reutilizados: nenhuma lista/objeto por celula.
+    private fun filledHeights(f: PolyFrame, depth: FloatArray, mask: BooleanArray,
+                              out: FloatArray, smooth: FloatArray, median: FloatArray) {
+        insideCells(f, mask)
+        System.arraycopy(depth, 0, out, 0, depth.size)
         for (y in 0 until gridY) for (x in 0 until gridX) {
             val i = y * gridX + x
             if (!mask[i]) { out[i] = -1f; continue }
             if (out[i] >= 0f) continue
             var sum = 0f; var n = 0
-            for ((dx, dy) in listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1, 1 to 1, 1 to -1, -1 to 1, -1 to -1)) {
+            for (dy in -1..1) for (dx in -1..1) {
+                if (dx == 0 && dy == 0) continue
                 val nx = x + dx; val ny = y + dy
-                if (nx in 0 until gridX && ny in 0 until gridY && mask[ny * gridX + nx] &&
-                    depthCells[ny * gridX + nx] >= 0f) {
-                    sum += depthCells[ny * gridX + nx]; n++
+                if (nx in 0 until gridX && ny in 0 until gridY) {
+                    val ni = ny * gridX + nx
+                    if (mask[ni] && depth[ni] >= 0f) { sum += depth[ni]; n++ }
                 }
             }
             if (n >= 3) out[i] = sum / n // micro-buraco cercado: media das vizinhas
         }
-        // Suavizacao espacial: mediana 3x3 da malha antes de triangular
-        // (mata spike isolado que fazia o lencol voar sobre o produto).
-        val smooth = out.copyOf()
+        System.arraycopy(out, 0, smooth, 0, out.size)
         for (y in 0 until gridY) for (x in 0 until gridX) {
             val i = y * gridX + x
             if (!mask[i] || out[i] < 0f) continue
-            val nb = mutableListOf<Float>()
+            var n = 0
             for (dy in -1..1) for (dx in -1..1) {
                 val nx = x + dx; val ny = y + dy
-                if (nx in 0 until gridX && ny in 0 until gridY && mask[ny * gridX + nx] &&
-                    out[ny * gridX + nx] >= 0f) nb.add(out[ny * gridX + nx])
+                if (nx in 0 until gridX && ny in 0 until gridY) {
+                    val ni = ny * gridX + nx
+                    if (mask[ni] && out[ni] >= 0f) median[n++] = out[ni]
+                }
             }
-            if (nb.size >= 5) smooth[i] = nb.sorted()[nb.size / 2]
+            if (n >= 5) {
+                // insertion sort primitivo (n <= 9), mediana igual a v1.6
+                for (a in 1 until n) {
+                    val v = median[a]; var b = a - 1
+                    while (b >= 0 && median[b] > v) { median[b + 1] = median[b]; b-- }
+                    median[b + 1] = v
+                }
+                smooth[i] = median[n / 2]
+            }
         }
-        return smooth
     }
-    // Gradiente continuo p/ banca real (0-45 cm), SEM branco saturando:
-    // marrom -> oliva -> verde -> verde-amarelo -> amarelo -> laranja -> vermelho.
-    private fun sheetColor(h: Float, locked: Boolean): FloatArray {
-        val a = if (locked) 0.90f else 0.45f
-        val stops = listOf(
-            0.00f to floatArrayOf(0.50f, 0.34f, 0.17f),
-            0.08f to floatArrayOf(0.42f, 0.52f, 0.16f),
-            0.16f to floatArrayOf(0.08f, 0.78f, 0.28f),
-            0.24f to floatArrayOf(0.45f, 0.88f, 0.22f),
-            0.32f to floatArrayOf(0.98f, 0.85f, 0.15f),
-            0.40f to floatArrayOf(0.98f, 0.52f, 0.10f),
-            0.45f to floatArrayOf(0.92f, 0.20f, 0.12f))
+    // Gradiente continuo p/ banca real (0-45 cm), SEM branco saturando.
+    private fun sheetColorInto(h: Float, locked: Boolean, colors: FloatArray, offset: Int) {
         val hc = h.coerceIn(0f, 0.45f)
-        for (i in 0 until stops.size - 1) {
-            val (h0, c0) = stops[i]; val (h1, c1) = stops[i + 1]
-            if (hc <= h1) {
-                val t = if (h1 > h0) (hc - h0) / (h1 - h0) else 0f
-                return floatArrayOf(
-                    c0[0] + (c1[0] - c0[0]) * t, c0[1] + (c1[1] - c0[1]) * t,
-                    c0[2] + (c1[2] - c0[2]) * t, a)
-            }
-        }
-        val c = stops.last().second
-        return floatArrayOf(c[0], c[1], c[2], a)
+        var i = 0
+        while (i < colorStopH.size - 2 && hc > colorStopH[i + 1]) i++
+        val h0 = colorStopH[i]; val h1 = colorStopH[i + 1]
+        val t = if (h1 > h0) (hc - h0) / (h1 - h0) else 0f
+        colors[offset] = colorStopR[i] + (colorStopR[i + 1] - colorStopR[i]) * t
+        colors[offset + 1] = colorStopG[i] + (colorStopG[i + 1] - colorStopG[i]) * t
+        colors[offset + 2] = colorStopB[i] + (colorStopB[i + 1] - colorStopB[i]) * t
+        colors[offset + 3] = if (locked) 0.90f else 0.45f
     }
-    // Contorno do poligono parcial ao vivo: 2 pontos = linha, 3+ = fecha o
-    // contorno e pinta a base (fan triangulation) sob o relevo.
-    private fun drawPolygon(pts: List<FloatArray>) {
+    // Constroi a malha DESENHADA (32x32) a partir da grade de medicao
+    // 48x48, na thread de fundo. Triangulo so entra se os 3 vertices estao
+    // dentro da banca e com altura lida (mesmo clip da v1.6).
+    private fun buildMeshData(data: MeshData, pts: List<FloatArray>,
+                              depth: FloatArray, locked: BooleanArray) {
+        data.indexCount = 0; data.baseVertexCount = 0; data.lineVertexCount = 0
         if (pts.size < 2) return
         val poly = orderedPolygon(pts)
         val baseY = rimY(pts) - 0.04f
-        val ring = poly.map { floatArrayOf(it[0], baseY + 0.006f, it[2]) }
-        GLES20.glEnable(GLES20.GL_BLEND)
-        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
-        if (ring.size >= 3) { // preenchimento da base: leque de triangulos
-            val verts = mutableListOf<Float>(); val colors = mutableListOf<Float>()
-            for (i in 1 until ring.size - 1) {
-                for (pt in listOf(ring[0], ring[i], ring[i + 1])) {
-                    verts.add(pt[0]); verts.add(pt[1] - 0.004f); verts.add(pt[2])
-                    colors.add(1f); colors.add(0.62f); colors.add(0.10f); colors.add(0.16f)
+        if (poly.size >= 3) { // preenchimento da base: leque de triangulos
+            var vi = 0; var ci = 0
+            for (i in 1 until poly.size - 1) {
+                for (k in 0..2) {
+                    val pt = when (k) { 0 -> poly[0]; 1 -> poly[i]; else -> poly[i + 1] }
+                    data.baseVerts[vi++] = pt[0]; data.baseVerts[vi++] = baseY + 0.002f; data.baseVerts[vi++] = pt[2]
+                    data.baseColors[ci++] = 1f; data.baseColors[ci++] = 0.62f
+                    data.baseColors[ci++] = 0.10f; data.baseColors[ci++] = 0.16f
                 }
             }
-            drawMesh(verts.toFloatArray(), colors.toFloatArray(), null, GLES20.GL_TRIANGLES)
+            data.baseVertexCount = vi / 3
         }
-        // contorno laranja fechado (ou linha aberta com 2 pontos)
-        val linePts = if (ring.size >= 3) ring + ring.first() else ring
-        val lv = FloatArray(linePts.size * 3)
-        linePts.forEachIndexed { i, pt -> lv[i * 3] = pt[0]; lv[i * 3 + 1] = pt[1]; lv[i * 3 + 2] = pt[2] }
-        GLES20.glUseProgram(lineProgram)
-        val pPos = GLES20.glGetAttribLocation(lineProgram, "aPos")
-        val pMvp = GLES20.glGetUniformLocation(lineProgram, "uMvp")
-        val pCol = GLES20.glGetUniformLocation(lineProgram, "uColor")
-        GLES20.glUniformMatrix4fv(pMvp, 1, false, mvpM, 0)
-        GLES20.glUniform4f(pCol, 1f, 0.55f, 0.05f, 1f)
-        val buf = floatBufferOf(*lv)
-        GLES20.glEnableVertexAttribArray(pPos)
-        GLES20.glVertexAttribPointer(pPos, 3, GLES20.GL_FLOAT, false, 0, buf)
-        GLES20.glLineWidth(7f)
-        GLES20.glDrawArrays(GLES20.GL_LINE_STRIP, 0, linePts.size)
-        GLES20.glDisableVertexAttribArray(pPos)
-        GLES20.glDisable(GLES20.GL_BLEND)
-    }
-    private fun drawMesh(verts: FloatArray, colors: FloatArray, idx: ShortArray?, mode: Int) {
-        GLES20.glUseProgram(meshProgram)
-        val mPos = GLES20.glGetAttribLocation(meshProgram, "aPos")
-        val mCol = GLES20.glGetAttribLocation(meshProgram, "aColor")
-        val mMvp = GLES20.glGetUniformLocation(meshProgram, "uMvp")
-        GLES20.glUniformMatrix4fv(mMvp, 1, false, mvpM, 0)
-        val vBuf = floatBufferOf(*verts); val cBuf = floatBufferOf(*colors)
-        GLES20.glEnableVertexAttribArray(mPos)
-        GLES20.glVertexAttribPointer(mPos, 3, GLES20.GL_FLOAT, false, 0, vBuf)
-        GLES20.glEnableVertexAttribArray(mCol)
-        GLES20.glVertexAttribPointer(mCol, 4, GLES20.GL_FLOAT, false, 0, cBuf)
-        if (idx != null) {
-            val iBuf = ByteBuffer.allocateDirect(idx.size * 2).order(ByteOrder.nativeOrder())
-                .asShortBuffer().apply { put(idx); position(0) }
-            GLES20.glDrawElements(mode, idx.size, GLES20.GL_UNSIGNED_SHORT, iBuf)
-        } else {
-            GLES20.glDrawArrays(mode, 0, verts.size / 3)
+        var li = 0
+        val lineCount = if (poly.size >= 3) poly.size + 1 else poly.size
+        for (i in 0 until lineCount) {
+            val pt = poly[i % poly.size]
+            data.lineVerts[li++] = pt[0]; data.lineVerts[li++] = baseY + 0.006f; data.lineVerts[li++] = pt[2]
         }
-        GLES20.glDisableVertexAttribArray(mPos); GLES20.glDisableVertexAttribArray(mCol)
-    }
-    // Malha de triangulos da grade RECORTADA pelo poligono: triangulo so
-    // entra se os 3 vertices estao dentro da banca e com altura lida.
-    private fun drawSheet() {
-        val pts = synchronized(anchors) { anchors.map { it.pose.translation } }
-        if (pts.size < 2) return
-        drawPolygon(pts)
+        data.lineVertexCount = lineCount
         if (pts.size < 3) return
         val f = polygonFrame(pts) ?: return
-        val mask = insideCells(f)
-        val heights = filledHeights(f)
-        val verts = FloatArray(gridX * gridY * 3)
-        val colors = FloatArray(gridX * gridY * 4)
-        for (y in 0 until gridY) for (x in 0 until gridX) {
-            val i = y * gridX + x
-            val h = max(0f, heights[i])
-            val (u, v) = f.cellUV(x, y, gridX, gridY)
-            val w = f.worldAt(u, v, h)
-            verts[i * 3] = w[0]; verts[i * 3 + 1] = w[1]; verts[i * 3 + 2] = w[2]
-            val c = sheetColor(h, depthLocked[i])
-            colors[i * 4] = c[0]; colors[i * 4 + 1] = c[1]; colors[i * 4 + 2] = c[2]; colors[i * 4 + 3] = c[3]
-        }
-        val idx = mutableListOf<Short>()
-        for (y in 0 until gridY - 1) for (x in 0 until gridX - 1) {
-            val a = y * gridX + x; val b = a + 1; val c = a + gridX; val d = c + 1
-            // dois triangulos da celula, cada um recortado por si
-            if (mask[a] && mask[b] && mask[c] && heights[a] >= 0f && heights[b] >= 0f && heights[c] >= 0f) {
-                idx.add(a.toShort()); idx.add(b.toShort()); idx.add(c.toShort())
-            }
-            if (mask[b] && mask[d] && mask[c] && heights[b] >= 0f && heights[d] >= 0f && heights[c] >= 0f) {
-                idx.add(b.toShort()); idx.add(d.toShort()); idx.add(c.toShort())
+        filledHeights(f, depth, workerMask, workerFilled, workerSmooth, workerMedian)
+        val du = (f.uMax - f.uMin) / gridX
+        val dv = (f.vMax - f.vMin) / gridY
+        for (ry in 0 until renderVertsY) {
+            val sy = (ry * (gridY - 1) + renderGridY / 2) / renderGridY
+            val v = f.vMin + (sy + 0.5) * dv
+            for (rx in 0 until renderVertsX) {
+                val sx = (rx * (gridX - 1) + renderGridX / 2) / renderGridX
+                val src = sy * gridX + sx
+                val dst = ry * renderVertsX + rx
+                val h = max(0f, workerSmooth[src])
+                val u = f.uMin + (sx + 0.5) * du
+                data.verts[dst * 3] = (f.o[0] + f.ex[0] * u + f.ez[0] * v).toFloat()
+                data.verts[dst * 3 + 1] = f.o[1] + h
+                data.verts[dst * 3 + 2] = (f.o[2] + f.ex[2] * u + f.ez[2] * v).toFloat()
+                sheetColorInto(h, locked[src], data.colors, dst * 4)
             }
         }
-        if (idx.isEmpty()) return
+        var ii = 0
+        for (ry in 0 until renderGridY) {
+            val sy0 = (ry * (gridY - 1) + renderGridY / 2) / renderGridY
+            val sy1 = ((ry + 1) * (gridY - 1) + renderGridY / 2) / renderGridY
+            for (rx in 0 until renderGridX) {
+                val sx0 = (rx * (gridX - 1) + renderGridX / 2) / renderGridX
+                val sx1 = ((rx + 1) * (gridX - 1) + renderGridX / 2) / renderGridX
+                val sa = sy0 * gridX + sx0; val sb = sy0 * gridX + sx1
+                val sc = sy1 * gridX + sx0; val sd = sy1 * gridX + sx1
+                val a = ry * renderVertsX + rx; val b = a + 1
+                val c = a + renderVertsX; val d = c + 1
+                if (workerMask[sa] && workerMask[sb] && workerMask[sc] &&
+                    workerSmooth[sa] >= 0f && workerSmooth[sb] >= 0f && workerSmooth[sc] >= 0f) {
+                    data.indices[ii++] = a.toShort(); data.indices[ii++] = b.toShort(); data.indices[ii++] = c.toShort()
+                }
+                if (workerMask[sb] && workerMask[sd] && workerMask[sc] &&
+                    workerSmooth[sb] >= 0f && workerSmooth[sd] >= 0f && workerSmooth[sc] >= 0f) {
+                    data.indices[ii++] = b.toShort(); data.indices[ii++] = d.toShort(); data.indices[ii++] = c.toShort()
+                }
+            }
+        }
+        data.indexCount = ii
+    }
+    private fun scheduleMeshBuild(anchorCount: Int) {
+        if (anchorCount < 2 || meshBuildInFlight.get()) return
+        val now = System.nanoTime()
+        if (!meshDirty && now - lastMeshBuildNs < meshUpdateIntervalNs) return
+        if (!meshBuildInFlight.compareAndSet(false, true)) return
+        lastMeshBuildNs = now; meshDirty = false
+        meshSnapshotCount = min(4, anchorCount)
+        meshSnapshotGeneration = meshGeneration
+        System.arraycopy(anchorScratch, 0, meshSnapshotPts, 0, meshSnapshotCount * 3)
+        System.arraycopy(depthCells, 0, meshSnapshotDepth, 0, depthCells.size)
+        System.arraycopy(depthLocked, 0, meshSnapshotLocked, 0, depthLocked.size)
+        val targetIndex = 1 - activeMeshIndex
+        val target = meshBuffers[targetIndex]
+        val generation = meshSnapshotGeneration
+        val count = meshSnapshotCount
+        try {
+            meshExecutor.execute {
+                try {
+                    val pts = ArrayList<FloatArray>(count)
+                    for (i in 0 until count) pts.add(floatArrayOf(
+                        meshSnapshotPts[i * 3], meshSnapshotPts[i * 3 + 1], meshSnapshotPts[i * 3 + 2]))
+                    buildMeshData(target, pts, meshSnapshotDepth, meshSnapshotLocked)
+                    if (generation == meshGeneration) {
+                        target.generation = generation
+                        target.anchorCount = count
+                        activeMeshIndex = targetIndex
+                    }
+                } catch (e: Exception) {
+                } finally {
+                    meshBuildInFlight.set(false)
+                }
+            }
+        } catch (e: Exception) {
+            meshBuildInFlight.set(false)
+        }
+    }
+    // Desenha a malha ja pronta (double-buffer): 1 draw call indexado p/ o
+    // manto + base + contorno. Upload p/ GPU so quando a malha muda.
+    private fun drawSheet() {
+        val anchorCount = snapshotAnchors()
+        if (anchorCount < 2) return
+        scheduleMeshBuild(anchorCount)
+        val dataIndex = activeMeshIndex
+        val data = meshBuffers[dataIndex]
+        if (data.generation != meshGeneration || data.anchorCount < 2) return
+        if (uploadedMeshGeneration != data.generation || uploadedMeshIndex != dataIndex) {
+            meshVertexBuffer.position(0); meshVertexBuffer.put(data.verts); meshVertexBuffer.position(0)
+            meshColorBuffer.position(0); meshColorBuffer.put(data.colors); meshColorBuffer.position(0)
+            meshIndexBuffer.position(0)
+            if (data.indexCount > 0) meshIndexBuffer.put(data.indices, 0, data.indexCount)
+            meshIndexBuffer.position(0)
+            baseVertexBuffer.position(0); baseVertexBuffer.put(data.baseVerts); baseVertexBuffer.position(0)
+            baseColorBuffer.position(0); baseColorBuffer.put(data.baseColors); baseColorBuffer.position(0)
+            lineVertexBuffer.position(0); lineVertexBuffer.put(data.lineVerts); lineVertexBuffer.position(0)
+            uploadedMeshGeneration = data.generation; uploadedMeshIndex = dataIndex
+        }
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
-        drawMesh(verts, colors, idx.toShortArray(), GLES20.GL_TRIANGLES)
+        if (data.baseVertexCount > 0 || data.indexCount > 0) {
+            GLES20.glUseProgram(meshProgram)
+            GLES20.glUniformMatrix4fv(meshUMvp, 1, false, mvpM, 0)
+            GLES20.glEnableVertexAttribArray(meshAPos)
+            GLES20.glEnableVertexAttribArray(meshAColor)
+            if (data.baseVertexCount > 0) {
+                baseVertexBuffer.position(0); baseColorBuffer.position(0)
+                GLES20.glVertexAttribPointer(meshAPos, 3, GLES20.GL_FLOAT, false, 0, baseVertexBuffer)
+                GLES20.glVertexAttribPointer(meshAColor, 4, GLES20.GL_FLOAT, false, 0, baseColorBuffer)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, data.baseVertexCount)
+            }
+            if (data.indexCount > 0) {
+                meshVertexBuffer.position(0); meshColorBuffer.position(0); meshIndexBuffer.position(0)
+                GLES20.glVertexAttribPointer(meshAPos, 3, GLES20.GL_FLOAT, false, 0, meshVertexBuffer)
+                GLES20.glVertexAttribPointer(meshAColor, 4, GLES20.GL_FLOAT, false, 0, meshColorBuffer)
+                GLES20.glDrawElements(GLES20.GL_TRIANGLES, data.indexCount,
+                    GLES20.GL_UNSIGNED_SHORT, meshIndexBuffer)
+            }
+            GLES20.glDisableVertexAttribArray(meshAPos)
+            GLES20.glDisableVertexAttribArray(meshAColor)
+        }
+        if (data.lineVertexCount > 0) {
+            GLES20.glUseProgram(lineProgram)
+            GLES20.glUniformMatrix4fv(lineUMvp, 1, false, mvpM, 0)
+            GLES20.glUniform4f(lineUColor, 1f, 0.55f, 0.05f, 1f)
+            lineVertexBuffer.position(0)
+            GLES20.glEnableVertexAttribArray(lineAPos)
+            GLES20.glVertexAttribPointer(lineAPos, 3, GLES20.GL_FLOAT, false, 0, lineVertexBuffer)
+            GLES20.glLineWidth(7f)
+            GLES20.glDrawArrays(GLES20.GL_LINE_STRIP, 0, data.lineVertexCount)
+            GLES20.glDisableVertexAttribArray(lineAPos)
+        }
         GLES20.glDisable(GLES20.GL_BLEND)
     }
 
@@ -470,45 +652,62 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     // usa z, que e o correto. Bug corrigido na v1.6: acquireDepthImage16Bits
     // (formato D_16) ja devolve mm direto; o codigo antigo fazia "raw ushr 3"
     // (formato velho DEPTH16) e dividia a profundidade por 8.
-    private fun mmAt(img: Image, x: Int, y: Int): Int {
-        if (x !in 0 until img.width || y !in 0 until img.height) return 0
-        val plane = img.planes[0]
-        val idx = y * plane.rowStride + x * plane.pixelStride
-        val buf = plane.buffer
+    // Acesso direto aos planos (buffer/strides extraidos 1x por frame de
+    // depth): antes mmAt/confAt reabriam img.planes[0] a cada pixel.
+    private fun mmAt(buf: ByteBuffer, rowStride: Int, pixelStride: Int,
+                     width: Int, height: Int, x: Int, y: Int): Int {
+        if (x !in 0 until width || y !in 0 until height) return 0
+        val idx = y * rowStride + x * pixelStride
         return (buf.get(idx).toInt() and 0xFF) or ((buf.get(idx + 1).toInt() and 0xFF) shl 8)
     }
-    private fun confAt(img: Image, x: Int, y: Int): Int {
-        if (x !in 0 until img.width || y !in 0 until img.height) return 0
-        val plane = img.planes[0]
-        return plane.buffer.get(y * plane.rowStride + x * plane.pixelStride).toInt() and 0xFF
+    private fun confAt(buf: ByteBuffer, rowStride: Int, pixelStride: Int,
+                       width: Int, height: Int, x: Int, y: Int): Int {
+        if (x !in 0 until width || y !in 0 until height) return 0
+        return buf.get(y * rowStride + x * pixelStride).toInt() and 0xFF
     }
     // Mediana de janela: raw depth com confianca quando houver, senao o
     // depth suavizado (cheio) na mesma janela.
-    private fun sampleDepthMm(depth: Image, raw: Image?, conf: Image?,
+    private fun medianOfScratch(n: Int): Int {
+        for (a in 1 until n) {
+            val v = sampleScratch[a]; var b = a - 1
+            while (b >= 0 && sampleScratch[b] > v) { sampleScratch[b + 1] = sampleScratch[b]; b-- }
+            sampleScratch[b + 1] = v
+        }
+        return sampleScratch[n / 2]
+    }
+    private fun sampleDepthMm(depthPlane: Image.Plane, depthW: Int, depthH: Int,
+                              rawPlane: Image.Plane?, rawW: Int, rawH: Int,
+                              confPlane: Image.Plane?, confW: Int, confH: Int,
                               cxPx: Double, cyPx: Double): Int {
-        if (raw != null && conf != null) {
-            val rx = (cxPx * raw.width / depth.width).toInt()
-            val ry = (cyPx * raw.height / depth.height).toInt()
-            val vals = mutableListOf<Int>()
+        if (rawPlane != null && confPlane != null) {
+            val rx = (cxPx * rawW / depthW).toInt()
+            val ry = (cyPx * rawH / depthH).toInt()
+            var n = 0
             for (dy in -2..2) for (dx in -2..2) {
-                val mm = mmAt(raw, rx + dx, ry + dy)
-                val cf = confAt(conf,
-                    ((rx + dx) * conf.width / raw.width), ((ry + dy) * conf.height / raw.height))
-                if (mm in 250..3500 && cf >= 96) vals.add(mm)
+                val mm = mmAt(rawPlane.buffer, rawPlane.rowStride, rawPlane.pixelStride,
+                    rawW, rawH, rx + dx, ry + dy)
+                val cf = confAt(confPlane.buffer, confPlane.rowStride, confPlane.pixelStride,
+                    confW, confH, ((rx + dx) * confW / rawW), ((ry + dy) * confH / rawH))
+                if (mm in 250..3500 && cf >= 96) sampleScratch[n++] = mm
             }
-            if (vals.size >= 3) return vals.sorted()[vals.size / 2]
+            if (n >= 3) return medianOfScratch(n)
         }
-        val vals = mutableListOf<Int>()
+        var n = 0
         for (dy in -1..1) for (dx in -1..1) {
-            val mm = mmAt(depth, cxPx.toInt() + dx, cyPx.toInt() + dy)
-            if (mm in 250..3500) vals.add(mm)
+            val mm = mmAt(depthPlane.buffer, depthPlane.rowStride, depthPlane.pixelStride,
+                depthW, depthH, cxPx.toInt() + dx, cyPx.toInt() + dy)
+            if (mm in 250..3500) sampleScratch[n++] = mm
         }
-        return if (vals.isEmpty()) 0 else vals.sorted()[vals.size / 2]
+        return if (n == 0) 0 else medianOfScratch(n)
     }
     private fun accumulateDepth(frame: Frame) {
-        val pts = synchronized(anchors) { anchors.map { it.pose.translation } }
+        val pts = synchronized(anchors) { anchors.take(4).map { it.pose.translation } }
         if (pts.size < 3) return // 3 pontos: triangulo ja acumula relevo ao vivo
-        if (++depthFrameCount % 2 != 0) return
+        // Amostragem no maximo a cada ~100 ms (antes: a cada 2 frames).
+        // A camera/malha continuam fluidas; a mediana temporal segue com 8.
+        val depthNow = System.nanoTime()
+        if (depthNow - lastDepthNs < 100_000_000L) return
+        lastDepthNs = depthNow
         val f = polygonFrame(pts) ?: return
         val depth = try { frame.acquireDepthImage16Bits() } catch (e: Exception) { return }
         var raw: Image? = null; var conf: Image? = null
@@ -519,65 +718,106 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             val fx = intr.focalLength[0]; val fy = intr.focalLength[1]
             val cx = intr.principalPoint[0]; val cy = intr.principalPoint[1]
             val iw = intr.imageDimensions[0].toFloat(); val ih = intr.imageDimensions[1].toFloat()
-            val camPose = frame.camera.pose
-            val invPose = camPose.inverse()
+            // Matrizes em arrays reutilizados: transformPoint alocava por celula.
+            frame.camera.pose.getMatrix(camMatrix, 0)
+            frame.camera.pose.inverse().getMatrix(invCamMatrix, 0)
             val rimY = f.o[1] + 0.04f // nivel da borda (o = fundo da cuba)
-            val mask = insideCells(f)
-            for (gy in 0 until gridY) for (gx in 0 until gridX) {
-                val cell = gy * gridX + gx
-                if (!mask[cell]) continue
-                val (u, v) = f.cellUV(gx, gy, gridX, gridY)
-                val pBase = f.worldAt(u, v, 0.04f) // ponto da celula no nivel da borda
-                val pc = invPose.transformPoint(pBase)
-                val zPlano = -pc[2]
-                if (zPlano < 0.25f || zPlano > 3.5f) continue
-                val iu = cx + fx * pc[0] / zPlano
-                val iv = cy - fy * pc[1] / zPlano
-                if (iu < 0 || iv < 0 || iu >= iw || iv >= ih) continue
-                val dxPx = iu.toDouble() * depth.width / iw
-                val dyPx = iv.toDouble() * depth.height / ih
-                val mm = sampleDepthMm(depth, raw, conf, dxPx, dyPx)
-                if (mm == 0) continue
-                val z = mm / 1000f
-                // Atras do plano da borda = fundo/chao/geladeira: rejeita.
-                if (z > zPlano + 0.03f) continue
-                // Desprojecao correta: depth = z no eixo da camera.
-                val pw = camPose.transformPoint(
-                    floatArrayOf((iu - cx) * z / fx, -(iv - cy) * z / fy, -z))
-                val hRim = pw[1] - rimY
-                if (hRim < -0.06f || hRim > 0.50f) continue
-                // O ponto lido tem que cair dentro da banca (margem 2 cm).
-                if (!f.insideXZ(pw[0], pw[2], 0.02)) continue
-                // Altura acima do FUNDO da cuba: +0,04 m explicito.
-                val hf = max(0f, hRim + 0.04f)
-                // Mediana temporal em janela deslizante de 8, SEM congelar:
-                // outlier (>3 cm da mediana) e descartado, mas se persistir
-                // (mudanca real), a janela recomeca em vez de travar no erro.
-                val count = depthSampleCount[cell]
-                if (count >= 3) {
-                    val cur = (0 until count).map { depthSamples[cell * 8 + it] }.sorted()
-                    val med = cur[count / 2]
-                    if (abs(hf - med) > 0.03f) {
-                        if (++depthRejectStreak[cell] < 8) continue
-                        depthSampleCount[cell] = 0; depthSampleIdx[cell] = 0
+            val depthPlane = depth.planes[0]
+            val rawPlane = raw?.planes?.get(0)
+            val confPlane = conf?.planes?.get(0)
+            insideCells(f, glMask)
+            val du = (f.uMax - f.uMin) / gridX
+            val dv = (f.vMax - f.vMin) / gridY
+            for (gy in 0 until gridY) {
+                val v = f.vMin + (gy + 0.5) * dv
+                val rowX = f.o[0] + f.ez[0] * v
+                val rowZ = f.o[2] + f.ez[2] * v
+                for (gx in 0 until gridX) {
+                    val cell = gy * gridX + gx
+                    if (!glMask[cell]) continue
+                    val u = f.uMin + (gx + 0.5) * du
+                    // ponto da celula no nivel da borda (ex/ez horizontais)
+                    val bx = (rowX + f.ex[0] * u).toFloat()
+                    val by = rimY
+                    val bz = (rowZ + f.ex[2] * u).toFloat()
+                    val pcx = invCamMatrix[0] * bx + invCamMatrix[4] * by + invCamMatrix[8] * bz + invCamMatrix[12]
+                    val pcy = invCamMatrix[1] * bx + invCamMatrix[5] * by + invCamMatrix[9] * bz + invCamMatrix[13]
+                    val pcz = invCamMatrix[2] * bx + invCamMatrix[6] * by + invCamMatrix[10] * bz + invCamMatrix[14]
+                    val zPlano = -pcz
+                    if (zPlano < 0.25f || zPlano > 3.5f) continue
+                    val iu = cx + fx * pcx / zPlano
+                    val iv = cy - fy * pcy / zPlano
+                    if (iu < 0 || iv < 0 || iu >= iw || iv >= ih) continue
+                    val dxPx = iu.toDouble() * depth.width / iw
+                    val dyPx = iv.toDouble() * depth.height / ih
+                    val mm = sampleDepthMm(depthPlane, depth.width, depth.height,
+                        rawPlane, raw?.width ?: 0, raw?.height ?: 0,
+                        confPlane, conf?.width ?: 0, conf?.height ?: 0, dxPx, dyPx)
+                    if (mm == 0) continue
+                    val z = mm / 1000f
+                    // Atras do plano da borda = fundo/chao/geladeira: rejeita.
+                    if (z > zPlano + 0.03f) continue
+                    // Desprojecao correta: depth = z no eixo da camera.
+                    val lx = (iu - cx) * z / fx
+                    val ly = -(iv - cy) * z / fy
+                    val lz = -z
+                    val pwx = camMatrix[0] * lx + camMatrix[4] * ly + camMatrix[8] * lz + camMatrix[12]
+                    val pwy = camMatrix[1] * lx + camMatrix[5] * ly + camMatrix[9] * lz + camMatrix[13]
+                    val pwz = camMatrix[2] * lx + camMatrix[6] * ly + camMatrix[10] * lz + camMatrix[14]
+                    val hRim = pwy - rimY
+                    if (hRim < -0.06f || hRim > 0.50f) continue
+                    // O ponto lido tem que cair dentro da banca (margem 2 cm).
+                    if (!f.insideXZ(pwx, pwz, 0.02)) continue
+                    // Altura acima do FUNDO da cuba: +0,04 m explicito.
+                    val hf = max(0f, hRim + 0.04f)
+                    // Mediana temporal em janela deslizante de 8, SEM congelar:
+                    // outlier (>3 cm da mediana) e descartado, mas se persistir
+                    // (mudanca real), a janela recomeca em vez de travar no erro.
+                    val count = depthSampleCount[cell]
+                    if (count >= 3) {
+                        System.arraycopy(depthSamples, cell * 8, temporalScratch, 0, count)
+                        sortFloats(temporalScratch, count)
+                        val med = temporalScratch[count / 2]
+                        if (abs(hf - med) > 0.03f) {
+                            if (++depthRejectStreak[cell] < 8) continue
+                            depthSampleCount[cell] = 0; depthSampleIdx[cell] = 0
+                        }
                     }
+                    depthRejectStreak[cell] = 0
+                    val slot = depthSampleIdx[cell]
+                    depthSamples[cell * 8 + slot] = hf
+                    depthSampleIdx[cell] = (slot + 1) % 8
+                    if (depthSampleCount[cell] < 8) depthSampleCount[cell]++
+                    val n = depthSampleCount[cell]
+                    System.arraycopy(depthSamples, cell * 8, temporalScratch, 0, n)
+                    sortFloats(temporalScratch, n)
+                    depthCells[cell] = temporalScratch[n / 2]
+                    depthLocked[cell] = n >= 5 && temporalScratch[n - 1] - temporalScratch[0] < 0.02f
                 }
-                depthRejectStreak[cell] = 0
-                val slot = depthSampleIdx[cell]
-                depthSamples[cell * 8 + slot] = hf
-                depthSampleIdx[cell] = (slot + 1) % 8
-                if (depthSampleCount[cell] < 8) depthSampleCount[cell]++
-                val n = depthSampleCount[cell]
-                val vals = (0 until n).map { depthSamples[cell * 8 + it] }.sorted()
-                depthCells[cell] = vals[n / 2]
-                depthLocked[cell] = n >= 5 && vals.last() - vals.first() < 0.02f
             }
-            if (depthCells.count { it >= 0f } > 40) runOnUiThread { updateStatus() }
+            // Status no maximo 4x/s: antes updateStatus+denseVolume rodavam
+            // a cada frame de depth e pesavam na thread de UI.
+            val now = System.nanoTime()
+            if (now - lastStatusNs >= 250_000_000L) {
+                var valid = 0
+                for (h in depthCells) if (h >= 0f) valid++
+                if (valid > 40) {
+                    lastStatusNs = now
+                    runOnUiThread { updateStatus() }
+                }
+            }
         } catch (e: Exception) {
         } finally {
             try { conf?.close() } catch (e: Exception) {}
             try { raw?.close() } catch (e: Exception) {}
             depth.close()
+        }
+    }
+    private fun sortFloats(a: FloatArray, n: Int) {
+        for (i in 1 until n) {
+            val v = a[i]; var j = i - 1
+            while (j >= 0 && a[j] > v) { a[j + 1] = a[j]; j-- }
+            a[j + 1] = v
         }
     }
 
@@ -730,6 +970,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                         Pose(floatArrayOf(cx, cy, cz), floatArrayOf(0f, 0f, 0f, 1f)))
                 } catch (e: Exception) {}
             }
+            invalidateMesh()
             runOnUiThread { updateStatus() }
         }
     }
@@ -746,9 +987,10 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         val f = polygonFrame(pts)
         if (f == null) { status.text = "Pontos muito juntos ou alinhados. Desfaça e marque os cantos da cuba."; return }
-        val mask = insideCells(f)
-        val insideTotal = max(1, mask.count { it })
-        val locked = depthLocked.indices.count { mask[it] && depthLocked[it] }
+        insideCells(f, uiMask)
+        var insideCount = 0; var locked = 0
+        for (i in uiMask.indices) if (uiMask[i]) { insideCount++; if (depthLocked[i]) locked++ }
+        val insideTotal = max(1, insideCount)
         val pct = locked * 100 / insideTotal
         if (pts.size == 3) {
             val r = denseVolume(pts)
@@ -771,16 +1013,20 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
 
     private fun denseVolume(pts: List<FloatArray>): Triple<Double, Double, Double>? {
         val f = polygonFrame(pts) ?: return null
-        val mask = insideCells(f)
-        val insideTotal = mask.count { it }
-        if (insideTotal == 0) return null
-        val filled = filledHeights(f)
-        val heights = filled.indices
-            .filter { mask[it] && filled[it] >= 0f }
-            .map { max(0f, filled[it]).toDouble() }.sorted()
-        if (heights.size < insideTotal / 5) return null // menos de 20% da banca mapeada
-        val avgH = heights.average()
-        val maxH = heights[min(heights.size - 1, (heights.size * 0.98).toInt())] // pico = percentil 98
+        filledHeights(f, depthCells, uiMask, uiFilled, uiSmooth, uiMedian)
+        var insideTotal = 0; var n = 0; var sum = 0.0
+        for (i in uiMask.indices) {
+            if (!uiMask[i]) continue
+            insideTotal++
+            if (uiSmooth[i] >= 0f) {
+                val h = max(0f, uiSmooth[i])
+                heightScratch[n++] = h; sum += h.toDouble()
+            }
+        }
+        if (insideTotal == 0 || n < insideTotal / 5) return null // menos de 20% da banca mapeada
+        java.util.Arrays.sort(heightScratch, 0, n)
+        val avgH = sum / n
+        val maxH = heightScratch[min(n - 1, (n * 0.98).toInt())].toDouble() // pico = percentil 98
         // volume so da area do poligono (nao do retangulo em volta)
         return Triple(f.area * avgH, avgH, maxH)
     }
@@ -788,7 +1034,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     // Reserva sem depth: pontos altos tocados, grade recortada pelo poligono.
     private fun computeVolume(pts: List<FloatArray>): Triple<Double, Double, Double>? {
         val f = polygonFrame(pts) ?: return null
-        val mask = insideCells(f)
+        insideCells(f, uiMask)
         val samples = pts.drop(4)
             .filter { f.insideXZ(it[0], it[2]) }
             .map { p ->
@@ -810,7 +1056,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         var sum = 0.0; var maxH = 0.0; var cells = 0
         for (j in 0 until gridY) for (i in 0 until gridX) {
-            if (!mask[j * gridX + i]) continue
+            if (!uiMask[j * gridX + i]) continue
             val u = (i + 0.5) / gridX; val v = (j + 0.5) / gridY
             var ws = 0.0; var hs = 0.0
             for (p in samples) {
@@ -838,6 +1084,10 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private fun floatBufferOf(vararg v: Float): FloatBuffer =
         ByteBuffer.allocateDirect(v.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
             .apply { put(v); position(0) }
+    private fun directFloatBuffer(capacity: Int): FloatBuffer =
+        ByteBuffer.allocateDirect(capacity * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+    private fun directShortBuffer(capacity: Int): ShortBuffer =
+        ByteBuffer.allocateDirect(capacity * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
     private fun program(vs: String, fs: String): Int {
         fun sh(type: Int, src: String): Int {
             val id = GLES20.glCreateShader(type); GLES20.glShaderSource(id, src); GLES20.glCompileShader(id); return id
