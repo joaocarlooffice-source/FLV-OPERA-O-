@@ -57,11 +57,17 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private val anchors = mutableListOf<Anchor>()
     private val tapQueue = mutableListOf<Pair<Float, Float>>()
     @Volatile private var lastResult: Triple<Double, Double, Double>? = null // vol, avgH, maxH
-    private val gridX = 24
-    private val gridY = 24 // banca quadrada: grade quadrada, nao 24x12
+    private val gridX = 48
+    private val gridY = 48 // grade densa 48x48 = 2.304 celulas (~1,9 cm cada)
     private val depthCells = FloatArray(gridX * gridY) { -1f }
-    private val depthPending = FloatArray(gridX * gridY) { -1f }
-    private val depthPendingHits = IntArray(gridX * gridY)
+    private val depthSamples = FloatArray(gridX * gridY * 7) { -1f }
+    private val depthSampleCount = IntArray(gridX * gridY)
+    private val depthLocked = BooleanArray(gridX * gridY)
+    private var centerAnchor: Anchor? = null
+    private fun resetDepth() {
+        depthCells.fill(-1f); depthSamples.fill(-1f)
+        depthSampleCount.fill(0); depthLocked.fill(false)
+    }
     private var depthFrameCount = 0
     private var product = ""
     private var density = 350.0
@@ -89,8 +95,9 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         root.addView(status, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val clear = Button(this).apply { text = "Limpar"; setOnClickListener { clearPoints() } }
+        val undo = Button(this).apply { text = "Desfazer ponto"; setOnClickListener { undoPoint() } }
         val send = Button(this).apply { text = "Enviar volume ao FLV"; setOnClickListener { sendToFlv() } }
-        bar.addView(clear); bar.addView(send)
+        bar.addView(clear); bar.addView(undo); bar.addView(send)
         root.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
@@ -110,8 +117,17 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     }
     private fun clearPoints() {
         synchronized(anchors) { anchors.forEach { it.detach() }; anchors.clear() }
-        depthCells.fill(-1f); depthPending.fill(-1f); depthPendingHits.fill(0); lastResult = null
-        status.text = "Pontos limpos. Toque nos 4 cantos da base."
+        centerAnchor?.detach(); centerAnchor = null
+        resetDepth(); lastResult = null
+        status.text = "Pontos limpos. Toque nos 4 cantos da borda interna."
+    }
+    private fun undoPoint() {
+        val total = synchronized(anchors) {
+            if (anchors.isNotEmpty()) anchors.removeAt(anchors.size - 1).detach()
+            anchors.size
+        }
+        if (total < 4) { centerAnchor?.detach(); centerAnchor = null; resetDepth(); lastResult = null }
+        updateStatus()
     }
 
     private fun sendToFlv() {
@@ -157,7 +173,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     override fun onPause() { super.onPause(); glView.onPause(); session?.pause() }
 
     // ---------- render ----------
-    private var bgProgram = 0; private var ptProgram = 0
+    private var bgProgram = 0; private var ptProgram = 0; private var meshProgram = 0
     private val quadPos = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
     private val quadUv = FloatArray(8)
     private val quad: FloatBuffer = floatBufferOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
@@ -177,6 +193,11 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             "#extension GL_OES_EGL_image_external : require\nprecision mediump float;" +
             "uniform samplerExternalOES uTex; varying vec2 vUv;" +
             "void main(){gl_FragColor=texture2D(uTex,vUv);}")
+        meshProgram = program(
+            "attribute vec3 aPos; attribute vec4 aColor; uniform mat4 uMvp; varying vec4 vColor;" +
+            "void main(){gl_Position=uMvp*vec4(aPos,1.0); vColor=aColor;}",
+            "precision mediump float; varying vec4 vColor;" +
+            "void main(){gl_FragColor=vColor;}")
         ptProgram = program(
             "attribute vec3 aPos; uniform mat4 uMvp;" +
             "void main(){gl_Position=uMvp*vec4(aPos,1.0); gl_PointSize=26.0;}",
@@ -238,6 +259,83 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                 GLES20.glDisableVertexAttribArray(pPos)
             }
         }
+        drawSheet()
+    }
+
+    // Lencol 3D topografico: malha continua 48x48 sobre a pilha, cor por
+    // altura (marrom no fundo, verde no meio, branco no topo). Celula
+    // travada = solida; ainda lendo = semitransparente.
+    private fun filledHeights(): FloatArray {
+        val out = depthCells.copyOf()
+        for (y in 0 until gridY) for (x in 0 until gridX) {
+            val i = y * gridX + x
+            if (out[i] >= 0f) continue
+            var sum = 0f; var n = 0
+            for ((dx, dy) in listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1, 1 to 1, 1 to -1, -1 to 1, -1 to -1)) {
+                val nx = x + dx; val ny = y + dy
+                if (nx in 0 until gridX && ny in 0 until gridY && depthCells[ny * gridX + nx] >= 0f) {
+                    sum += depthCells[ny * gridX + nx]; n++
+                }
+            }
+            if (n >= 3) out[i] = sum / n // micro-buraco cercado: media das vizinhas
+        }
+        return out
+    }
+    private fun sheetColor(h: Float, locked: Boolean): FloatArray {
+        val a = if (locked) 0.88f else 0.38f
+        return when {
+            h < 0.06f -> floatArrayOf(0.55f, 0.38f, 0.20f, a)          // marrom/areia
+            h < 0.12f -> floatArrayOf(0.45f, 0.55f, 0.18f, a)
+            h <= 0.32f -> floatArrayOf(0.10f, 0.85f, 0.25f, a)         // verde vibrante
+            h <= 0.35f -> floatArrayOf(0.55f, 0.95f, 0.55f, a)
+            else -> floatArrayOf(1f, 1f, 1f, a)                          // branco no topo
+        }
+    }
+    private fun drawSheet() {
+        val pts = synchronized(anchors) { anchors.map { it.pose.translation } }
+        if (pts.size < 4) return
+        val base = baseFrame(pts.take(4)) ?: return
+        val (o, ex, ez, up, lenX, lenZ) = base
+        val heights = filledHeights()
+        val verts = FloatArray(gridX * gridY * 3)
+        val colors = FloatArray(gridX * gridY * 4)
+        for (y in 0 until gridY) for (x in 0 until gridX) {
+            val i = y * gridX + x
+            val h = max(0f, heights[i])
+            val u = (x + 0.5f) / gridX * lenX.toFloat()
+            val v = (y + 0.5f) / gridY * lenZ.toFloat()
+            verts[i * 3] = o[0] + ex[0] * u + ez[0] * v + up[0] * h
+            verts[i * 3 + 1] = o[1] + ex[1] * u + ez[1] * v + up[1] * h
+            verts[i * 3 + 2] = o[2] + ex[2] * u + ez[2] * v + up[2] * h
+            val c = sheetColor(h, depthLocked[i])
+            colors[i * 4] = c[0]; colors[i * 4 + 1] = c[1]; colors[i * 4 + 2] = c[2]; colors[i * 4 + 3] = c[3]
+        }
+        val idx = mutableListOf<Short>()
+        for (y in 0 until gridY - 1) for (x in 0 until gridX - 1) {
+            val a = y * gridX + x; val b = a + 1; val c = a + gridX; val d = c + 1
+            if (heights[a] < 0f || heights[b] < 0f || heights[c] < 0f || heights[d] < 0f) continue
+            idx.add(a.toShort()); idx.add(b.toShort()); idx.add(c.toShort())
+            idx.add(b.toShort()); idx.add(d.toShort()); idx.add(c.toShort())
+        }
+        if (idx.isEmpty()) return
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glUseProgram(meshProgram)
+        val mPos = GLES20.glGetAttribLocation(meshProgram, "aPos")
+        val mCol = GLES20.glGetAttribLocation(meshProgram, "aColor")
+        val mMvp = GLES20.glGetUniformLocation(meshProgram, "uMvp")
+        GLES20.glUniformMatrix4fv(mMvp, 1, false, mvpM, 0)
+        val vBuf = floatBufferOf(*verts); val cBuf = floatBufferOf(*colors)
+        GLES20.glEnableVertexAttribArray(mPos)
+        GLES20.glVertexAttribPointer(mPos, 3, GLES20.GL_FLOAT, false, 0, vBuf)
+        GLES20.glEnableVertexAttribArray(mCol)
+        GLES20.glVertexAttribPointer(mCol, 4, GLES20.GL_FLOAT, false, 0, cBuf)
+        val iBuf = ByteBuffer.allocateDirect(idx.size * 2).order(ByteOrder.nativeOrder())
+            .asShortBuffer().apply { put(idx.toShortArray()); position(0) }
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, idx.size, GLES20.GL_UNSIGNED_SHORT, iBuf)
+        GLES20.glDisableVertexAttribArray(mPos); GLES20.glDisableVertexAttribArray(mCol)
+        GLES20.glDisable(GLES20.GL_BLEND)
     }
 
 
@@ -247,7 +345,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private fun accumulateDepth(frame: Frame) {
         val pts = synchronized(anchors) { anchors.map { it.pose.translation } }
         if (pts.size < 4) return
-        if (++depthFrameCount % 6 != 0) return // ~10x por segundo
+        if (++depthFrameCount % 3 != 0) return // grade pesada: leitura frequente
         val base = baseFrame(pts.take(4)) ?: return
         val (o, ex, ez, up, lenX, lenZ) = base
         val depth = try { frame.acquireDepthImage16Bits() } catch (e: Exception) { return }
@@ -278,18 +376,31 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                         if (gu in 0.0..1.0 && gv in 0.0..1.0 && h in 0.0..0.60) {
                             val gx = min(gridX - 1, (gu * gridX).toInt()); val gy = min(gridY - 1, (gv * gridY).toInt())
                             val cell = gy * gridX + gx
-                            val hf = max(0f, h.toFloat())
-                            if (depthCells[cell] < 0f || hf <= depthCells[cell] + 0.08f) {
-                                if (hf > depthCells[cell]) depthCells[cell] = hf
-                                depthPendingHits[cell] = 0
-                            } else if (abs(hf - depthPending[cell]) < 0.08f) {
-                                if (++depthPendingHits[cell] >= 3) { depthCells[cell] = hf; depthPendingHits[cell] = 0 }
-                            } else { depthPending[cell] = hf; depthPendingHits[cell] = 1 }
+                            val hf = h.toFloat()
+                            if (!depthLocked[cell]) {
+                                val n = depthSampleCount[cell]
+                                if (n < 7) {
+                                    depthSamples[cell * 7 + n] = hf
+                                    depthSampleCount[cell] = n + 1
+                                }
+                                val count = depthSampleCount[cell]
+                                val vals = (0 until count).map { depthSamples[cell * 7 + it] }.sorted()
+                                depthCells[cell] = vals[count / 2]
+                                if (count >= 5) {
+                                    val recent = vals.takeLast(5)
+                                    if (recent.last() - recent.first() < 0.015f) {
+                                        depthLocked[cell] = true
+                                        depthCells[cell] = recent[2] // mediana, sem tremor
+                                    } else if (count >= 7) {
+                                        depthLocked[cell] = true // trava na mediana das 7
+                                    }
+                                }
+                            }
                         }
                     }
-                    x += 4
+                    x += 2
                 }
-                y += 4
+                y += 2
             }
             filled = depthCells.count { it >= 0f }
             if (filled > gridX * gridY / 5) runOnUiThread { updateStatus() }
@@ -353,8 +464,17 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                 continue
             }
             val total = synchronized(anchors) { anchors.add(hit.createAnchor()); anchors.size }
-            if (total == 4) { // base fechada: relevo comeca do zero, sem altura velha
-                depthCells.fill(-1f); depthPending.fill(-1f); depthPendingHits.fill(0)
+            if (total == 4) { // base fechada: relevo do zero + UMA anchor fixa no centro
+                resetDepth()
+                val corners = synchronized(anchors) { anchors.map { it.pose.translation } }
+                val cx = corners.map { it[0] }.average().toFloat()
+                val cy = corners.map { it[1] }.average().toFloat()
+                val cz = corners.map { it[2] }.average().toFloat()
+                try {
+                    centerAnchor?.detach()
+                    centerAnchor = session?.createAnchor(
+                        Pose(floatArrayOf(cx, cy, cz), floatArrayOf(0f, 0f, 0f, 1f)))
+                } catch (e: Exception) {}
             }
             runOnUiThread { updateStatus() }
         }
@@ -369,18 +489,20 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         val r = dense ?: if (pts.size >= 7) computeVolume(pts) else null
         if (r == null) {
             val filled = depthCells.count { it >= 0f }
-            status.text = "$baseTxt · relevo ${filled * 100 / (gridX * gridY)}% mapeado.\nGire devagar em volta da banca ou toque 3 pontos altos da pilha (${pts.size - 4}/3)."
+            val locked = depthLocked.count { it }
+            status.text = "$baseTxt · Leitura: ${locked * 100 / (gridX * gridY)}%${if (locked > 500) " OK" else ""} ($locked/${gridX * gridY} travadas)\nGire devagar em volta da banca ou toque 3 pontos altos da pilha (${pts.size - 4}/3)."
             return
         }
         lastResult = r
-        status.text = "Volume ${"%.3f".format(Locale.US, r.first)} m³ · ${"%.0f".format(Locale.US, r.first * density)} kg\n" +
+        val locked = depthLocked.count { it }
+        status.text = "Volume ${"%.3f".format(Locale.US, r.first)} m³ · ${"%.0f".format(Locale.US, r.first * density)} kg · Leitura: ${locked * 100 / (gridX * gridY)}%${if (locked > 500) " OK" else ""}\n" +
             "altura média ${"%.2f".format(Locale.US, r.second)} m · pico ${"%.2f".format(Locale.US, r.third)} m · $baseTxt"
     }
 
 
     private fun denseVolume(pts: List<FloatArray>): Triple<Double, Double, Double>? {
-        val heights = depthCells.filter { it >= 0f }.map { max(0f, it).toDouble() }.sorted()
-        if (heights.size < gridX * gridY * 2 / 5) return null // menos de 40% da base mapeada
+        val heights = filledHeights().filter { it >= 0f }.map { max(0f, it).toDouble() }.sorted()
+        if (heights.size < gridX * gridY / 5) return null // menos de 20% da base mapeada
         val base = baseFrame(pts.take(4)) ?: return null
         val avgH = heights.average()
         val maxH = heights[min(heights.size - 1, (heights.size * 0.98).toInt())]
