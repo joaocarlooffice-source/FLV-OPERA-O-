@@ -200,7 +200,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v1.17 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v1.18 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -208,7 +208,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v1.17"
+            text = "Scanner v1.18"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -852,7 +852,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                 GLES20.glEnableVertexAttribArray(meshAColor)
                 GLES20.glVertexAttribPointer(meshAPos, 3, GLES20.GL_FLOAT, false, 0, meshVertexBuffer)
                 GLES20.glVertexAttribPointer(meshAColor, 4, GLES20.GL_FLOAT, false, 0, wireColorBuffer)
-                GLES20.glLineWidth(2f)
+                GLES20.glLineWidth(4f) // arame mais grossinho p/ visualizacao
                 GLES20.glDrawElements(GLES20.GL_LINES, data.wireIndexCount,
                     GLES20.GL_UNSIGNED_SHORT, wireIndexBuffer)
                 GLES20.glDisableVertexAttribArray(meshAPos)
