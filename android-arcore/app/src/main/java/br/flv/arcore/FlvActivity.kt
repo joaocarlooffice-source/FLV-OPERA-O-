@@ -4,7 +4,10 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
+import android.webkit.ValueCallback
+import android.widget.Toast
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -16,6 +19,8 @@ import android.webkit.WebViewClient
 // direto pra tela que chamou (treino/inventario), no passo certo.
 class FlvActivity : Activity() {
     private lateinit var web: WebView
+    private var uploadCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingSaveContent: String? = null
 
     inner class Bridge {
         @JavascriptInterface
@@ -28,6 +33,21 @@ class FlvActivity : Activity() {
                 i.putExtra("integrado", true)
                 @Suppress("DEPRECATION")
                 startActivityForResult(i, 42)
+            }
+        }
+
+        // Backup/exportacao dentro do app: download de blob nao funciona
+        // em WebView sem isto. O usuario escolhe onde salvar (SAF).
+        @JavascriptInterface
+        fun saveFile(name: String, content: String, type: String) {
+            runOnUiThread {
+                pendingSaveContent = content
+                val i = Intent(Intent.ACTION_CREATE_DOCUMENT)
+                i.addCategory(Intent.CATEGORY_OPENABLE)
+                i.type = if (type.isBlank()) "text/plain" else type
+                i.putExtra(Intent.EXTRA_TITLE, name)
+                @Suppress("DEPRECATION")
+                startActivityForResult(i, 43)
             }
         }
     }
@@ -43,6 +63,25 @@ class FlvActivity : Activity() {
             override fun onPermissionRequest(request: PermissionRequest) {
                 runOnUiThread { request.grant(request.resources) }
             }
+
+            // Restaurar backup / importar XML / foto: sem isto o
+            // <input type=file> nao abre nada dentro do app.
+            override fun onShowFileChooser(
+                view: WebView?,
+                callback: ValueCallback<Array<Uri>>?,
+                params: FileChooserParams?
+            ): Boolean {
+                uploadCallback?.onReceiveValue(null)
+                uploadCallback = callback
+                return try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(params!!.createIntent(), 44)
+                    true
+                } catch (e: Exception) {
+                    uploadCallback = null
+                    false
+                }
+            }
         }
         web.addJavascriptInterface(Bridge(), "FlvNative")
         setContentView(web)
@@ -55,6 +94,28 @@ class FlvActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 44) {
+            val result = if (resultCode == RESULT_OK)
+                WebChromeClient.FileChooserParams.parseResult(resultCode, data) else null
+            uploadCallback?.onReceiveValue(result)
+            uploadCallback = null
+            return
+        }
+        if (requestCode == 43) {
+            val content = pendingSaveContent
+            pendingSaveContent = null
+            if (resultCode == RESULT_OK && data?.data != null && content != null) {
+                try {
+                    contentResolver.openOutputStream(data.data!!)?.use {
+                        it.write(content.toByteArray(Charsets.UTF_8))
+                    }
+                    Toast.makeText(this, "Arquivo salvo", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Nao consegui salvar o arquivo", Toast.LENGTH_LONG).show()
+                }
+            }
+            return
+        }
         if (requestCode == 42 && resultCode == RESULT_OK && data != null) {
             val vol = data.getDoubleExtra("volume", 0.0)
             val kg = data.getDoubleExtra("kg", 0.0)
