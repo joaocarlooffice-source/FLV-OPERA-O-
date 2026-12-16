@@ -197,7 +197,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v1.12 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v1.13 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -205,7 +205,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v1.12"
+            text = "Scanner v1.13"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -1112,7 +1112,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     // em cima do monte e subir a media, ou baixo demais na lateral).
     private fun rimY(pts: List<FloatArray>): Float {
         val ys = pts.take(min(4, pts.size)).map { it[1] }.sorted()
-        return if (ys.size >= 4) ys[1] else ys.first()
+        return ys[ys.size / 2]
     }
     private fun polygonFrame(pts: List<FloatArray>): PolyFrame? {
         if (pts.size < 3) return null
