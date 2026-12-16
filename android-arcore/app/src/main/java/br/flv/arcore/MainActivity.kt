@@ -197,7 +197,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v1.10 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v1.11 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -205,7 +205,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v1.10"
+            text = "Scanner v1.11"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -1178,64 +1178,15 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                 runOnUiThread { status.text = "Não achei superfície firme aí. Aproxime, mova devagar e toque de novo no mesmo lugar." }
                 continue
             }
-            // Canto 3/4: projeta o toque no plano horizontal da borda
-            // (raio da camera x plano y=nivelBorda) p/ os cantos ficarem
-            // coplanares mesmo tocando em cima do produto.
-            var cornerAnchor: Anchor? = null
-            val before = synchronized(anchors) { anchors.size }
-            if (before in 2..3) {
-                val level = synchronized(anchors) { anchors.map { it.pose.translation[1] } }.minOrNull()
-                val hp = hit.hitPose.translation
-                val ray = sub(hp, camPos)
-                if (level != null && abs(ray[1]) > 1e-4f) {
-                    val t = (level - camPos[1]) / ray[1]
-                    if (t in 0.2f..1.5f) {
-                        val px = camPos[0] + ray[0] * t
-                        val pz = camPos[2] + ray[2] * t
-                        val ddx = px - hp[0]; val ddz = pz - hp[2]
-                        if (ddx * ddx + ddz * ddz < 0.35f * 0.35f) {
-                            try {
-                                cornerAnchor = session?.createAnchor(Pose(
-                                    floatArrayOf(px, level, pz), floatArrayOf(0f, 0f, 0f, 1f)))
-                            } catch (e: Exception) {}
-                        }
-                    }
-                }
-            }
+            // Ponto FIXO no espaco: anchor sempre criada pelo hit, presa a
+            // superficie rastreada. Anchor solta (session.createAnchor) deriva.
             val total = synchronized(anchors) {
-                anchors.add(cornerAnchor ?: hit.createAnchor()); anchors.size
+                anchors.add(hit.createAnchor()); anchors.size
             }
             if (total == 3) resetDepth() // triangulo fechado: relevo ao vivo comeca ja
             if (total == 4) { // base fechada: scanner nasce em gradiente + anchor central
                 baseClosedAtNs = System.nanoTime(); meshDirty = true
                 resetDepth()
-                // Refino: encaixa os 4 cantos no quadrado 0,92 x 0,92 da cuba
-                try {
-                    val raw = synchronized(anchors) { anchors.map { it.pose.translation } }
-                    val poly = orderedPolygon(raw)
-                    val sides = (0..3).map { i -> dist(poly[i], poly[(i + 1) % 4]) }
-                    if (sides.all { it in 0.65..1.25 }) {
-                        val cx0 = poly.map { it[0] }.average().toFloat()
-                        val cz0 = poly.map { it[2] }.average().toFloat()
-                        val cy0 = rimY(poly)
-                        val exv = norm(floatArrayOf(poly[1][0] - poly[0][0], 0f, poly[1][2] - poly[0][2]))
-                        var ezv = norm(cross(exv, floatArrayOf(0f, 1f, 0f)))
-                        val mid = floatArrayOf((poly[2][0] + poly[3][0]) / 2, cy0, (poly[2][2] + poly[3][2]) / 2)
-                        if (dot(sub(mid, poly[0]), ezv) < 0) ezv = floatArrayOf(-ezv[0], 0f, -ezv[2])
-                        val half = 0.46f
-                        val snapped = listOf(-1f to -1f, 1f to -1f, 1f to 1f, -1f to 1f).map { (sx, sz) ->
-                            floatArrayOf(cx0 + exv[0] * half * sx + ezv[0] * half * sz, cy0,
-                                cz0 + exv[2] * half * sx + ezv[2] * half * sz)
-                        }
-                        val newAnchors = snapped.mapNotNull { pt ->
-                            try { session?.createAnchor(Pose(pt, floatArrayOf(0f, 0f, 0f, 1f))) }
-                            catch (e: Exception) { null }
-                        }
-                        if (newAnchors.size == 4) synchronized(anchors) {
-                            anchors.forEach { it.detach() }; anchors.clear(); anchors.addAll(newAnchors)
-                        } else newAnchors.forEach { it.detach() }
-                    }
-                } catch (e: Exception) {}
                 val corners = synchronized(anchors) { anchors.map { it.pose.translation } }
                 val cx = corners.map { it[0] }.average().toFloat()
                 val cy = corners.map { it[1] }.average().toFloat()
