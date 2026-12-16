@@ -198,7 +198,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v1.14 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v1.15 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -206,26 +206,35 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v1.14"
+            text = "Scanner v1.15"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
         root.addView(versionBadge, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(0, 0, 24, 170)
+            setMargins(0, 0, 24, 430)
         })
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        // Botoes com peso igual: cabem na tela em qualquer largura.
+        // Enviar ganha fileira propria, bem visivel (antes ficava cortado).
+        fun rowOf(vararg btns: Button): LinearLayout {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (b in btns) row.addView(b, LinearLayout.LayoutParams(0, -2, 1f))
+            return row
+        }
         val clear = Button(this).apply { text = "Limpar"; setOnClickListener { clearPoints() } }
         val undo = Button(this).apply { text = "Desfazer ponto"; setOnClickListener { undoPoint() } }
-        val send = Button(this).apply { text = "Enviar volume ao FLV"; setOnClickListener { sendToFlv() } }
         val calib = Button(this).apply { text = "Calibrar por caixas"; setOnClickListener { calibrateByBoxes() } }
-        bar.addView(clear); bar.addView(undo); bar.addView(calib); bar.addView(send)
-        val bar2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val freeze = Button(this).apply { text = "Congelar leitura"; setOnClickListener { freezeScan(this) } }
         val flash = Button(this).apply { text = "Lanterna"; setOnClickListener { toggleFlash() } }
         val hist = Button(this).apply { text = "Histórico"; setOnClickListener { showHistory() } }
-        bar2.addView(freeze); bar2.addView(flash); bar2.addView(hist)
-        root.addView(bar2, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(0, 0, 0, 150) })
-        root.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        val send = Button(this).apply {
+            text = "ENVIAR AO FLV"; textSize = 18f
+            setOnClickListener { sendToFlv() }
+        }
+        val bars = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        bars.addView(rowOf(freeze, flash, hist))
+        bars.addView(rowOf(clear, undo, calib))
+        bars.addView(send, LinearLayout.LayoutParams(-1, -2))
+        root.addView(bars, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
