@@ -440,7 +440,7 @@ function resetAll(){if(prompt('Para apagar todos os dados, digite APAGAR:')!=='A
 function voiceMatchesSection(){let es=Object.entries(state.matches);if(!es.length)return `<div class="sectionlabel">APRENDIZADO DE VOZ</div><div class="empty"><strong>Nada aprendido ainda</strong>Quando a voz ficar na dúvida e você escolher o produto certo, o jeito que você falou fica salvo aqui.</div>`;
  return `<div class="sectionlabel">APRENDIZADO DE VOZ · ${es.length}</div><div class="productlist">${es.map(([k,id])=>{let pr=product(id);return `<div class="productrow"><div class="info"><div class="name">\u201C${esc(k)}\u201D</div><div class="sub">\u2192 ${esc(pr?pr.name:'(produto removido)')}</div></div><button class="mini danger" aria-label="Esquecer" onclick="forgetVoiceMatch('${esc(k)}')">${ico('trash','sm')}</button></div>`}).join('')}</div><p class="tiny muted" style="margin-top:8px">O jeito que você falou fica salvo e vale também para a conferência de NF-e. Toque na lixeira para o app esquecer.</p>`}
 function forgetVoiceMatch(k){let id=state.matches[k];delete state.matches[k];let pr=product(id);if(pr&&pr.aliases)pr.aliases=pr.aliases.filter(a=>norm(a)!==k);persist();render();toast('Associação esquecida')}
-function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.10.14 Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
+function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.10.15 Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
 
 // ---------- Modais e menu ----------
 function showModal(title,body,extra=''){modal=title;$('#portal').innerHTML=`<div class="overlay" onclick="closeModal()"><div class="modal ${extra}" onclick="event.stopPropagation()" role="dialog"><div class="row between modalheader"><div><div class="eyebrow">FLV · OPERAÇÃO</div><h2>${title}</h2></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${body}</div></div>`}
@@ -705,10 +705,10 @@ const FLV_FAMILIES=[
  ['Frutas medias',450,['MAMAO','MANGA','MACA','PERA','ABACATE','PESSEGO','AMEIXA','FIGO']],
  ['Citricos e densos',530,['LARANJA','LIMAO','TOMATE','CAQUI','PEPINO','ABOBRINHA','TANGERINA','PONKAN','LIMA']],
  ['Raizes e tuberculos',600,['BATATA','CEBOLA','BETERRABA','CENOURA','ALHO','INHAME','MANDIOCA','NABO','RABANETE','GENGIBRE']],
- ['Casca grossa',480,['MELANCIA','MELAO','ABOBORA','MORANGA']],
+ ['Casca grossa',410,['MELANCIA','MELAO','ABOBORA','MORANGA']],
  ['Legumes medios',430,['BERINJELA','CHUCHU','VAGEM','QUIABO','JILO','MAXIXE','MILHO']]
 ];
-const FLV_DENSITY={ALFACE:120,COUVE:150,CHEIRO:150,REPOLHO:350,'COUVE FLOR':300,BROCOLIS:280,PIMENTAO:300,BERINJELA:380,BANANA:320,UVA:420,MORANGO:380,ABACAXI:420,MAMAO:430,MANGA:450,MACA:520,PERA:500,ABACATE:450,LARANJA:550,LIMAO:580,TOMATE:540,CAQUI:550,PEPINO:500,ABOBRINHA:450,BATATA:640,CEBOLA:560,BETERRABA:620,CENOURA:600,ALHO:520,INHAME:580,MANDIOCA:560,MELANCIA:500,MELAO:520,ABOBORA:480,CHUCHU:480,VAGEM:350,QUIABO:380,JILO:450,MAXIXE:450,MILHO:450,GENGIBRE:550};
+const FLV_DENSITY={ALFACE:120,COUVE:150,CHEIRO:150,REPOLHO:350,'COUVE FLOR':300,BROCOLIS:280,PIMENTAO:220,BERINJELA:380,BANANA:320,UVA:420,MORANGO:380,ABACAXI:420,MAMAO:430,MANGA:450,MACA:500,PERA:500,ABACATE:450,LARANJA:550,LIMAO:580,TOMATE:540,CAQUI:550,PEPINO:420,ABOBRINHA:420,BATATA:640,CEBOLA:560,BETERRABA:620,CENOURA:600,ALHO:520,INHAME:580,MANDIOCA:560,MELANCIA:400,MELAO:430,ABOBORA:420,CHUCHU:480,VAGEM:350,QUIABO:380,JILO:450,MAXIXE:450,MILHO:450,GENGIBRE:550};
 function productFamily(p){let n=norm(p&&p.name||'');
  for(const [fam,,keys] of FLV_FAMILIES)for(const k of keys)if(n.includes(norm(k)))return fam;
  return 'Geral'}
@@ -717,10 +717,15 @@ function balanceDefaultDensity(p){let n=norm(p&&p.name||'');
  for(const k of keys)if(n.includes(norm(k)))return FLV_DENSITY[k];
  let fam=FLV_FAMILIES.find(f=>f[0]===productFamily(p));
  return fam?fam[1]:450}
-function balanceDensity(pid){let ex=inventory().examples.filter(e=>e.pid===pid&&num(e.volumeM3)>0&&num(e.realKg)>0);
- if(!ex.length)return {density:0,count:0};
- let ds=ex.map(e=>e.realKg/e.volumeM3).sort((a,b)=>a-b);
- return {density:Math.round(ds[Math.floor(ds.length/2)]),count:ex.length}}
+function saneDensity(d,prior){return d>=80&&d<=900&&(!prior||(d>=prior*.6&&d<=prior*1.45))}
+function balanceDensity(pid){let prior=balanceDefaultDensity(product(pid)||{name:''});
+ let ex=inventory().examples.filter(e=>e.pid===pid&&num(e.volumeM3)>0&&num(e.realKg)>0)
+  .map(e=>({d:e.realKg/e.volumeM3,w:e.source==='antes-depois'?.4:1}))
+  .filter(x=>saneDensity(x.d,prior));
+ if(!ex.length)return {density:0,count:0,prior};
+ let n0=2.5,sw=ex.reduce((a,x)=>a+x.w,0);
+ let logD=(n0*Math.log(prior)+ex.reduce((a,x)=>a+x.w*Math.log(x.d),0))/(n0+sw);
+ return {density:Math.round(Math.exp(logD)),count:ex.length,prior}}
 function newBalanceSession(){let sess={id:uid(),date:today(),createdAt:new Date().toISOString(),closed:false,items:{}};
  inventory().sessions.unshift(sess);balanceSessionId=sess.id;persist();render();toast('Inventário criado · contagem separada do estoque')}
 function openBalanceSession(id){balanceSessionId=id;balanceQuery='';render()}
@@ -1276,6 +1281,10 @@ window.flvScanResult=function(r){
  if(!sess){sess={id:uid(),date:today(),createdAt:new Date().toISOString(),closed:false,items:{}};inventory().sessions.unshift(sess);persist()}
  balanceSessionId=sess.id;render();
  let alvo=r.produto?state.products.find(x=>norm(x.name)===norm(r.produto)):null;
+ let densCal=num(r.densidadeCalibrada);
+ if(alvo&&vol>0&&saneDensity(densCal,balanceDefaultDensity(alvo))){
+  inventory().examples.push({pid:alvo.id,volumeM3:vol,realKg:Math.round(densCal*vol*10)/10,source:'scanner-calibracao-caixas',date:today()});persist();
+  setTimeout(()=>toast('Densidade calibrada guardada: '+fmt(densCal)+' kg/m³'),500);}
  if(alvo){openBalanceItem(alvo.id);balanceVolume=vol;balanceEstKg=num(r.kg);
   let k=$('#balKg');if(k&&num(r.kg)>0)k.value=r.kg;
   let h=$('#balHei');if(h&&num(r.altura)>0)h.value=r.altura;
@@ -2125,7 +2134,7 @@ async function boot(){
     balanceSessionId=sess.id;
     let alvo=prod?state.products.find(x=>x.id===prod||norm(x.name)===norm(prod)):null;
     let densCal=num(qp.get('densidadeCalibrada'));
-    if(alvo&&densCal>0&&vol>0){ // calibracao guiada por caixas vira exemplo aprendido
+    if(alvo&&vol>0&&saneDensity(densCal,balanceDefaultDensity(alvo))){ // calibracao guiada por caixas vira exemplo aprendido
      inventory().examples.push({pid:alvo.id,volumeM3:vol,realKg:Math.round(densCal*vol*10)/10,
       source:'scanner-calibracao-caixas',date:today()});
      persist();
