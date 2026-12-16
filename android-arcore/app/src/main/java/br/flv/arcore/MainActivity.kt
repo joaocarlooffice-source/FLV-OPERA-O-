@@ -162,6 +162,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         depthCells.fill(-1f); depthSamples.fill(-1f)
         depthSampleCount.fill(0); depthSampleIdx.fill(0)
         depthRejectStreak.fill(0); depthLocked.fill(false)
+        accSumH.fill(0f); accSumW.fill(0f); accCount.fill(0); lastRawTs = 0L
         bgVolume = null; bgPct = 0; bgLocked = 0; bgInsideTotal = 0
     }
     private var lastDepthNs = 0L
@@ -197,7 +198,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v1.13 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v1.14 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -205,7 +206,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v1.13"
+            text = "Scanner v1.14"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -939,115 +940,122 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         inv[14] = -(m[8] * tx + m[9] * ty + m[10] * tz)
         inv[15] = 1f
     }
+    // v1.14 (consenso Claude+Gemini+ChatGPT): FORWARD SPLATTING.
+    // Antes: projetava a celula na tela, lia o depth e gravava a altura
+    // naquela celula -- paralaxe: o raio bate no monte em outro X/Y e a
+    // celula baixa herdava a altura do pico (malha flutuando).
+    // Agora: desprojeta cada pixel do RAW depth (confianca >= 128, sem o
+    // depth suavizado que inventa pixel no ar), transforma p/ o mundo e
+    // so entao escolhe a celula onde o ponto caiu, no referencial da
+    // banca. Acumulador ponderado por confianca x seno da elevacao
+    // (angulo rasante < ~25 graus e rejeitado), correcao de altura pela
+    // borda a cada quadro e rejeicao de outlier por celula.
+    private val accSumH = FloatArray(gridX * gridY)
+    private val accSumW = FloatArray(gridX * gridY)
+    private val accCount = IntArray(gridX * gridY)
+    private var lastRawTs = 0L
     private fun accumulateDepth(frame: Frame) {
         val pts = synchronized(anchors) { anchors.take(4).map { it.pose.translation } }
-        if (pts.size < 3) return // 3 pontos: triangulo ja acumula relevo ao vivo
-        // Amostragem no maximo a cada ~150 ms (v1.7: 100 ms; antes: a cada
-        // 2 frames). A camera/malha continuam fluidas; a mediana temporal
-        // segue com 8 amostras (~1,2 s de janela).
+        if (pts.size < 4) return // base fechada: referencial rigido da banca
         val depthNow = System.nanoTime()
-        if (depthNow - lastDepthNs < 200_000_000L) return // profundidade em quadros alternados
+        if (depthNow - lastDepthNs < 150_000_000L) return
         lastDepthNs = depthNow
+        if (frame.camera.trackingState != TrackingState.TRACKING) return
         val f = polygonFrame(pts) ?: return
-        val depth = try { frame.acquireDepthImage16Bits() } catch (e: Exception) { return }
         var raw: Image? = null; var conf: Image? = null
-        try { raw = frame.acquireRawDepthImage16Bits() } catch (e: Exception) {}
-        if (raw != null) try { conf = frame.acquireRawDepthConfidenceImage() } catch (e: Exception) {}
+        try { raw = frame.acquireRawDepthImage16Bits() } catch (e: Exception) { return }
+        try { conf = frame.acquireRawDepthConfidenceImage() } catch (e: Exception) {}
+        if (raw == null || conf == null) {
+            try { conf?.close() } catch (e: Exception) {}
+            try { raw?.close() } catch (e: Exception) {}
+            return
+        }
         try {
-            if (!intrCached) {
-                val intr = frame.camera.imageIntrinsics
-                intrFx = intr.focalLength[0]; intrFy = intr.focalLength[1]
-                intrCx = intr.principalPoint[0]; intrCy = intr.principalPoint[1]
-                intrIw = intr.imageDimensions[0].toFloat(); intrIh = intr.imageDimensions[1].toFloat()
-                intrCached = true
-            }
-            val fx = intrFx; val fy = intrFy
-            val cx = intrCx; val cy = intrCy
-            val iw = intrIw; val ih = intrIh
-            // Matrizes em arrays reutilizados: transformPoint alocava por celula.
-            // Pose nao tem getMatrix() na API Java (so ArPose_getMatrix no C):
-            // monta camera->mundo e a inversa do quaternion, sem alocar.
+            if (raw.timestamp == lastRawTs) return // depth reprojetado, nao e leitura nova
+            lastRawTs = raw.timestamp
+            val intr = frame.camera.textureIntrinsics
+            val sx = raw.width.toFloat() / intr.imageDimensions[0]
+            val sy = raw.height.toFloat() / intr.imageDimensions[1]
+            val fx = intr.focalLength[0] * sx; val fy = intr.focalLength[1] * sy
+            val cx = intr.principalPoint[0] * sx; val cy = intr.principalPoint[1] * sy
             poseMatrices(frame.camera.pose, camMatrix, invCamMatrix)
-            val rimY = f.o[1] + 0.04f // nivel da borda (o = fundo da cuba)
-            val depthPlane = depth.planes[0]
-            val rawPlane = raw?.planes?.get(0)
-            val confPlane = conf?.planes?.get(0)
-            insideCells(f, glMask)
+            val camY = camMatrix[13]
+            val rp = raw.planes[0]; val cp = conf.planes[0]
+            val rb = rp.buffer; val cb = cp.buffer
             val du = (f.uMax - f.uMin) / gridX
             val dv = (f.vMax - f.vMin) / gridY
-            for (gy in 0 until gridY) {
-                val v = f.vMin + (gy + 0.5) * dv
-                val rowX = f.o[0] + f.ez[0] * v
-                val rowZ = f.o[2] + f.ez[2] * v
-                for (gx in 0 until gridX) {
-                    val cell = gy * gridX + gx
-                    if (!glMask[cell]) continue
-                    val u = f.uMin + (gx + 0.5) * du
-                    // ponto da celula no nivel da borda (ex/ez horizontais)
-                    val bx = (rowX + f.ex[0] * u).toFloat()
-                    val by = rimY
-                    val bz = (rowZ + f.ex[2] * u).toFloat()
-                    val pcx = invCamMatrix[0] * bx + invCamMatrix[4] * by + invCamMatrix[8] * bz + invCamMatrix[12]
-                    val pcy = invCamMatrix[1] * bx + invCamMatrix[5] * by + invCamMatrix[9] * bz + invCamMatrix[13]
-                    val pcz = invCamMatrix[2] * bx + invCamMatrix[6] * by + invCamMatrix[10] * bz + invCamMatrix[14]
-                    val zPlano = -pcz
-                    if (zPlano < 0.25f || zPlano > 3.5f) continue
-                    val iu = cx + fx * pcx / zPlano
-                    val iv = cy - fy * pcy / zPlano
-                    if (iu < 0 || iv < 0 || iu >= iw || iv >= ih) continue
-                    val dxPx = iu.toDouble() * depth.width / iw
-                    val dyPx = iv.toDouble() * depth.height / ih
-                    val mm = sampleDepthMm(depthPlane, depth.width, depth.height,
-                        rawPlane, raw?.width ?: 0, raw?.height ?: 0,
-                        confPlane, conf?.width ?: 0, conf?.height ?: 0, dxPx, dyPx)
-                    if (mm == 0) continue
-                    val z = mm / 1000f
-                    // Atras do plano da borda = fundo/chao/geladeira: rejeita.
-                    if (z > zPlano + 0.03f) continue
-                    // Desprojecao correta: depth = z no eixo da camera.
-                    val lx = (iu - cx) * z / fx
-                    val ly = -(iv - cy) * z / fy
-                    val lz = -z
-                    val pwx = camMatrix[0] * lx + camMatrix[4] * ly + camMatrix[8] * lz + camMatrix[12]
-                    val pwy = camMatrix[1] * lx + camMatrix[5] * ly + camMatrix[9] * lz + camMatrix[13]
-                    val pwz = camMatrix[2] * lx + camMatrix[6] * ly + camMatrix[10] * lz + camMatrix[14]
-                    val hRim = pwy - rimY
-                    if (hRim < -0.06f || hRim > 0.50f) continue
-                    // O ponto lido tem que cair dentro da banca (margem 2 cm).
-                    if (!f.insideXZ(pwx, pwz, 0.02)) continue
-                    // Altura acima do FUNDO da cuba: +0,04 m explicito.
-                    val hf = max(0f, hRim + 0.04f)
-                    // Mediana temporal em janela deslizante de 8, SEM congelar:
-                    // outlier (>3 cm da mediana) e descartado, mas se persistir
-                    // (mudanca real), a janela recomeca em vez de travar no erro.
-                    val count = depthSampleCount[cell]
-                    if (count >= 3) {
-                        System.arraycopy(depthSamples, cell * 8, temporalScratch, 0, count)
-                        sortFloats(temporalScratch, count)
-                        val med = temporalScratch[count / 2]
-                        if (abs(hf - med) > 0.03f) {
-                            if (++depthRejectStreak[cell] < 8) continue
-                            depthSampleCount[cell] = 0; depthSampleIdx[cell] = 0
+            // 1a passada: pontos da borda (anel logo fora da cuba, na altura
+            // da borda) p/ corrigir o zero de altura deste quadro.
+            val rim = ArrayList<Float>(256)
+            // buffer temporario de pontos aceitos: u, v, h, peso
+            val buf = FloatArray(8192 * 4); var m = 0
+            var py = 0
+            while (py < raw.height) {
+                var px = 0
+                while (px < raw.width) {
+                    val cf = cb.get(py * cp.rowStride + px * cp.pixelStride).toInt() and 0xFF
+                    if (cf >= 128) {
+                        val mm = ((rb.get(py * rp.rowStride + px * rp.pixelStride).toInt() and 0xFF) or
+                            ((rb.get(py * rp.rowStride + px * rp.pixelStride + 1).toInt() and 0xFF) shl 8))
+                        val z = mm / 1000f
+                        if (z in 0.4f..1.8f) {
+                            val lx = (px - cx) * z / fx
+                            val ly = (cy - py) * z / fy
+                            val lz = -z
+                            val pwx = camMatrix[0] * lx + camMatrix[4] * ly + camMatrix[8] * lz + camMatrix[12]
+                            val pwy = camMatrix[1] * lx + camMatrix[5] * ly + camMatrix[9] * lz + camMatrix[13]
+                            val pwz = camMatrix[2] * lx + camMatrix[6] * ly + camMatrix[10] * lz + camMatrix[14]
+                            val dxw = pwx - f.o[0]
+                            val dyw = pwy - f.o[1]
+                            val dzw = pwz - f.o[2]
+                            val u = dxw * f.ex[0] + dzw * f.ex[2]
+                            val v = dxw * f.ez[0] + dzw * f.ez[2]
+                            val h = dyw // altura acima do fundo da cuba
+                            val inU = u >= f.uMin && u < f.uMax
+                            val inV = v >= f.vMin && v < f.vMax
+                            if (!inU || !inV) {
+                                // anel da borda: ate 4 cm fora, altura perto da borda (0,04)
+                                val nearU = u >= f.uMin - 0.04 && u < f.uMax + 0.04
+                                val nearV = v >= f.vMin - 0.04 && v < f.vMax + 0.04
+                                if (nearU && nearV && abs(h - 0.04f) < 0.05f && rim.size < 512)
+                                    rim.add(h - 0.04f)
+                            } else if (h >= -0.02f && h <= 0.55f) {
+                                val dist = sqrt(lx * lx + ly * ly + z * z)
+                                val elevSin = (camY - pwy) / dist
+                                if (elevSin >= 0.42f && m < buf.size - 4) {
+                                    buf[m] = u.toFloat(); buf[m + 1] = v.toFloat()
+                                    buf[m + 2] = h; buf[m + 3] = (cf / 255f) * elevSin
+                                    m += 4
+                                }
+                            }
                         }
                     }
-                    depthRejectStreak[cell] = 0
-                    val slot = depthSampleIdx[cell]
-                    depthSamples[cell * 8 + slot] = hf
-                    depthSampleIdx[cell] = (slot + 1) % 8
-                    if (depthSampleCount[cell] < 8) depthSampleCount[cell]++
-                    val n = depthSampleCount[cell]
-                    System.arraycopy(depthSamples, cell * 8, temporalScratch, 0, n)
-                    sortFloats(temporalScratch, n)
-                    depthCells[cell] = temporalScratch[n / 2]
-                    depthLocked[cell] = n >= 5 && temporalScratch[n - 1] - temporalScratch[0] < 0.02f
+                    px += 2
                 }
+                py += 2
             }
-            // Status no maximo 4x/s: antes updateStatus+denseVolume rodavam
-            // a cada frame de depth e pesavam na thread de UI.
+            rim.sort()
+            val off = if (rim.size > 60) rim[rim.size / 2] else 0f
+            var i = 0
+            while (i < m) {
+                val gx = ((buf[i] - f.uMin) / du).toInt().coerceIn(0, gridX - 1)
+                val gy = ((buf[i + 1] - f.vMin) / dv).toInt().coerceIn(0, gridY - 1)
+                val cell = gy * gridX + gx
+                val h = max(0f, buf[i + 2] - off)
+                val w = buf[i + 3]
+                if (accCount[cell] >= 20) {
+                    val mean = accSumH[cell] / accSumW[cell]
+                    if (abs(h - mean) > 0.045f) { i += 4; continue }
+                }
+                accSumH[cell] += h * w; accSumW[cell] += w; accCount[cell]++
+                depthCells[cell] = accSumH[cell] / accSumW[cell]
+                depthLocked[cell] = accCount[cell] >= 40
+                i += 4
+            }
             val now = System.nanoTime()
             if (now - lastStatusNs >= 250_000_000L) {
                 var valid = 0
-                for (h in depthCells) if (h >= 0f) valid++
+                for (hh in depthCells) if (hh >= 0f) valid++
                 if (valid > 40) {
                     lastStatusNs = now
                     runOnUiThread { updateStatus() }
@@ -1055,9 +1063,8 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             }
         } catch (e: Exception) {
         } finally {
-            try { conf?.close() } catch (e: Exception) {}
-            try { raw?.close() } catch (e: Exception) {}
-            depth.close()
+            try { conf.close() } catch (e: Exception) {}
+            try { raw.close() } catch (e: Exception) {}
         }
     }
     private fun sortFloats(a: FloatArray, n: Int) {
