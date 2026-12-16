@@ -162,13 +162,17 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         depthCells.fill(-1f); depthSamples.fill(-1f)
         depthSampleCount.fill(0); depthSampleIdx.fill(0)
         depthRejectStreak.fill(0); depthLocked.fill(false)
-        accSumH.fill(0f); accSumW.fill(0f); accCount.fill(0); lastRawTs = 0L
+        accSumH.fill(0f); accSumW.fill(0f); accCount.fill(0); cellFrames.fill(0); cellLastFrame.fill(-1); cellSectors.fill(0); frameSeq = 0; lastRawTs = 0L
         bgVolume = null; bgPct = 0; bgLocked = 0; bgInsideTotal = 0
     }
     private var lastDepthNs = 0L
     private var product = ""
     private var origin = "" // por onde foi aberto: enviar volta pra origem
-    private var density = 350.0
+    private var density = 450.0
+    private var priorDensity = 450.0
+    private var halfBench = false
+    private var stableVibrated = false
+    private val volumeHistory = ArrayDeque<Pair<Long, Double>>()
     private var calibratedDensity = 0.0 // >0 apos calibracao guiada por caixas
     private var kgPerBox = 0.0
     private var arrangement = "arrumado"
@@ -184,10 +188,13 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         product = intent?.data?.getQueryParameter("produto") ?: intent?.getStringExtra("produto") ?: ""
         origin = intent?.data?.getQueryParameter("origem") ?: intent?.getStringExtra("origem") ?: ""
         density = intent?.data?.getQueryParameter("densidade")?.toDoubleOrNull()
-            ?: intent?.getDoubleExtra("densidade", 350.0) ?: 350.0
+            ?: intent?.getDoubleExtra("densidade", 450.0) ?: 450.0
         val prefs0 = getSharedPreferences("flv-scanner", MODE_PRIVATE)
+        priorDensity = density
         val savedDens = prefs0.getFloat("dens_${product}_arrumado", 0f)
-        if (savedDens > 0f) { density = savedDens.toDouble(); calibratedDensity = density }
+        if (savedDens in 80f..900f && savedDens >= priorDensity * 0.6 && savedDens <= priorDensity * 1.45) {
+            density = savedDens.toDouble(); calibratedDensity = density
+        } else if (savedDens > 0f) prefs0.edit().remove("dens_${product}_arrumado").apply()
         kgPerBox = prefs0.getFloat("kgcx_$product", 0f).toDouble()
         val root = FrameLayout(this)
         glView = GLSurfaceView(this)
@@ -201,7 +208,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v2.1 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v2.2 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -209,7 +216,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v2.1"
+            text = "Scanner v2.2"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -229,12 +236,16 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         val freeze = Button(this).apply { text = "Congelar leitura"; setOnClickListener { freezeScan(this) } }
         val flash = Button(this).apply { text = "Lanterna"; setOnClickListener { toggleFlash() } }
         val hist = Button(this).apply { text = "Histórico"; setOnClickListener { showHistory() } }
+        val half = Button(this).apply { text = "Meia banca"; setOnClickListener {
+            halfBench = !halfBench; text = if (halfBench) "Meia: ON" else "Meia banca"
+            Toast.makeText(this@MainActivity, if (halfBench) "Meia banca: 2 primeiros toques na borda de inox, 2 na divisa" else "Banca inteira", Toast.LENGTH_LONG).show()
+        } }
         val send = Button(this).apply {
             text = if (intent?.getBooleanExtra("integrado", false) == true) "USAR VOLUME" else "ENVIAR AO FLV"; textSize = 18f
             setOnClickListener { sendToFlv() }
         }
         val bars = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        bars.addView(rowOf(freeze, flash, hist))
+        bars.addView(rowOf(freeze, flash, hist, half))
         bars.addView(rowOf(clear, undo, calib))
         bars.addView(send, LinearLayout.LayoutParams(-1, -2))
         root.addView(bars, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
@@ -262,7 +273,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private fun clearPoints() {
         synchronized(anchors) { anchors.forEach { it.detach() }; anchors.clear() }
         centerAnchor?.detach(); centerAnchor = null; baseClosedAtNs = 0L
-        resetDepth(); lastResult = null; frozenResult = null; vibratedFull = false; invalidateMesh()
+        resetDepth(); lastResult = null; frozenResult = null; vibratedFull = false; stableVibrated = false; synchronized(volumeHistory) { volumeHistory.clear() }; invalidateMesh()
         status.text = "Pontos limpos. Toque nos 4 cantos da BORDA da cuba, não no produto."
     }
     private fun undoPoint() {
@@ -311,7 +322,12 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                     kgPerBox = kgBox
                     arrangement = if (box.findViewById<android.widget.CheckBox>(9911)?.isChecked == true)
                         "baguncado" else "arrumado"
-                    calibratedDensity = boxes * kgBox / r.first
+                    val newDensity = boxes * kgBox / r.first
+                    if (newDensity !in 80.0..900.0 || newDensity < priorDensity * 0.6 || newDensity > priorDensity * 1.45) {
+                        Toast.makeText(this, "Calibração recusada: ${"%.0f".format(newDensity)} kg/m³ fora do esperado (${"%.0f".format(priorDensity * 0.6)}–${"%.0f".format(priorDensity * 1.45)}). Confira caixas e kg.", Toast.LENGTH_LONG).show()
+                        return@setPositiveButton
+                    }
+                    calibratedDensity = newDensity
                     density = calibratedDensity
                     getSharedPreferences("flv-scanner", MODE_PRIVATE).edit()
                         .putFloat("dens_${product}_$arrangement", calibratedDensity.toFloat())
@@ -976,6 +992,10 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private val accSumH = FloatArray(gridX * gridY)
     private val accSumW = FloatArray(gridX * gridY)
     private val accCount = IntArray(gridX * gridY)
+    private val cellFrames = IntArray(gridX * gridY)
+    private val cellLastFrame = IntArray(gridX * gridY) { -1 }
+    private val cellSectors = IntArray(gridX * gridY)
+    private var frameSeq = 0
     private var lastRawTs = 0L
     private fun accumulateDepth(frame: Frame) {
         val pts = synchronized(anchors) { anchors.take(4).map { it.pose.translation } }
@@ -1059,6 +1079,10 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             }
             rim.sort()
             val off = if (rim.size > 60) rim[rim.size / 2] else 0f
+            frameSeq++
+            val centerX = pts.map { it[0] }.average(); val centerZ = pts.map { it[2] }.average()
+            val azimuth = kotlin.math.atan2((camMatrix[14] - centerZ), (camMatrix[12] - centerX))
+            val sector = (((azimuth + Math.PI) / (Math.PI / 4)).toInt()).coerceIn(0, 7)
             var i = 0
             while (i < m) {
                 val gx = ((buf[i] - f.uMin) / du).toInt().coerceIn(0, gridX - 1)
@@ -1066,13 +1090,16 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                 val cell = gy * gridX + gx
                 val h = max(0f, buf[i + 2] - off)
                 val w = buf[i + 3]
-                if (accCount[cell] >= 20) {
+                if (accCount[cell] >= 20 && cellFrames[cell] >= 4) {
                     val mean = accSumH[cell] / accSumW[cell]
                     if (abs(h - mean) > 0.045f) { i += 4; continue }
                 }
                 accSumH[cell] += h * w; accSumW[cell] += w; accCount[cell]++
+                if (cellLastFrame[cell] != frameSeq) { cellLastFrame[cell] = frameSeq; cellFrames[cell]++ }
+                cellSectors[cell] = cellSectors[cell] or (1 shl sector)
                 depthCells[cell] = accSumH[cell] / accSumW[cell]
-                depthLocked[cell] = accCount[cell] >= 40
+                depthLocked[cell] = accCount[cell] >= 40 && cellFrames[cell] >= 4 &&
+                    Integer.bitCount(cellSectors[cell]) >= 2
                 i += 4
             }
             val now = System.nanoTime()
@@ -1141,6 +1168,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     // Nivel da borda da cuba: 2o canto mais baixo (robusto se um toque cair
     // em cima do monte e subir a media, ou baixo demais na lateral).
     private fun rimY(pts: List<FloatArray>): Float {
+        if (halfBench && pts.size >= 2) return (pts[0][1] + pts[1][1]) / 2f
         val ys = pts.take(min(4, pts.size)).map { it[1] }.sorted()
         return ys[ys.size / 2]
     }
@@ -1276,7 +1304,23 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             camDistance > 1.35 -> "\nChega mais perto da banca"
             else -> ""
         }
-        status.text = "${if (frozenResult != null) "❄ " else ""}Volume ${"%.3f".format(Locale.US, rr.first)} m³ · ${"%.0f".format(Locale.US, kgNow)} kg$boxesTxt · Leitura: $pct%${if (pct >= 80) " OK" else " (estimado)"}\n" +
+        val prodTxt = if (product.isNotEmpty()) "$product · ${"%.0f".format(density)} kg/m³ ${if (calibratedDensity > 0) "(calibrado)" else "(tabela)"}\n" else ""
+        val nowMs = System.currentTimeMillis()
+        synchronized(volumeHistory) {
+            volumeHistory.addLast(nowMs to rr.first)
+            while (volumeHistory.isNotEmpty() && nowMs - volumeHistory.first().first > 2000) volumeHistory.removeFirst()
+            if (pct >= 88 && !stableVibrated && volumeHistory.size >= 4) {
+                val oldV = volumeHistory.first()
+                if (nowMs - oldV.first >= 1500 && oldV.second > 0 &&
+                    kotlin.math.abs(rr.first - oldV.second) / oldV.second < 0.015) {
+                    stableVibrated = true
+                    try { (getSystemService(VIBRATOR_SERVICE) as? android.os.Vibrator)
+                        ?.vibrate(android.os.VibrationEffect.createOneShot(180, android.os.VibrationEffect.DEFAULT_AMPLITUDE)) } catch (e: Exception) {}
+                    Toast.makeText(this, "Leitura estável — pode enviar", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        status.text = prodTxt + "${if (frozenResult != null) "❄ " else ""}Volume ${"%.3f".format(Locale.US, rr.first)} m³ · ${"%.0f".format(Locale.US, kgNow)} kg$boxesTxt · Leitura: $pct%${if (pct >= 80) " OK" else " (estimado)"}\n" +
             "altura média ${"%.2f".format(Locale.US, rr.second)} m · pico ${"%.2f".format(Locale.US, rr.third)} m · $baseTxt" +
             (if (bgGuide.isNotEmpty()) "\n$bgGuide" else "") + distTxt
     }
