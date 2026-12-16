@@ -167,6 +167,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     }
     private var lastDepthNs = 0L
     private var product = ""
+    private var origin = "" // por onde foi aberto: enviar volta pra origem
     private var density = 350.0
     private var calibratedDensity = 0.0 // >0 apos calibracao guiada por caixas
     private var kgPerBox = 0.0
@@ -181,6 +182,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         product = intent?.data?.getQueryParameter("produto") ?: ""
+        origin = intent?.data?.getQueryParameter("origem") ?: ""
         density = intent?.data?.getQueryParameter("densidade")?.toDoubleOrNull() ?: 350.0
         val prefs0 = getSharedPreferences("flv-scanner", MODE_PRIVATE)
         val savedDens = prefs0.getFloat("dens_${product}_arrumado", 0f)
@@ -198,7 +200,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v1.15 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v1.16 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -206,7 +208,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v1.15"
+            text = "Scanner v1.16"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -361,6 +363,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         val url = "https://joaocarlooffice-source.github.io/FLV-OPERA-O-/" +
             "?aba=balanco&abrirSessao=1&volume=${"%.3f".format(Locale.US, r.first)}&kg=${"%.1f".format(Locale.US, kg)}&altura=${"%.2f".format(Locale.US, r.second)}&pico=${"%.2f".format(Locale.US, r.third)}" +
             (if (product.isNotEmpty()) "&produto=${Uri.encode(product)}" else "") +
+                (if (origin.isNotEmpty()) "&origem=${Uri.encode(origin)}" else "") +
                 (if (calibratedDensity > 0) "&densidadeCalibrada=${"%.0f".format(java.util.Locale.US, calibratedDensity)}&arranjo=$arrangement" else "") + "#balanco"
         val prefs = getSharedPreferences("flv-scanner", MODE_PRIVATE)
         val entry = "${java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date())} · " +
