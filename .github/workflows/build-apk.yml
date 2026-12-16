@@ -3,6 +3,8 @@ on:
   push:
     paths: ["android-arcore/**", ".github/workflows/build-apk.yml"]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -12,6 +14,17 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
+      - name: Chave de assinatura fixa
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: flv-scanner-debug-keystore-v1
+      - name: Gerar chave se nao existir
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=FLV Scanner,O=FLV,C=BR"
+          fi
       - name: Compilar APK
         working-directory: android-arcore
         run: gradle assembleDebug --stacktrace
@@ -19,3 +32,10 @@ jobs:
         with:
           name: flv-scanner-ar-apk
           path: android-arcore/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publicar APK direto na release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android-arcore/app/build/outputs/apk/debug/app-debug.apk flv-scanner.apk
+          gh release view scanner >/dev/null 2>&1 || gh release create scanner --title "FLV Scanner AR" --notes "APK do scanner, sempre a versao mais nova."
+          gh release upload scanner flv-scanner.apk --clobber
