@@ -181,9 +181,10 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        product = intent?.data?.getQueryParameter("produto") ?: ""
-        origin = intent?.data?.getQueryParameter("origem") ?: ""
-        density = intent?.data?.getQueryParameter("densidade")?.toDoubleOrNull() ?: 350.0
+        product = intent?.data?.getQueryParameter("produto") ?: intent?.getStringExtra("produto") ?: ""
+        origin = intent?.data?.getQueryParameter("origem") ?: intent?.getStringExtra("origem") ?: ""
+        density = intent?.data?.getQueryParameter("densidade")?.toDoubleOrNull()
+            ?: intent?.getDoubleExtra("densidade", 350.0) ?: 350.0
         val prefs0 = getSharedPreferences("flv-scanner", MODE_PRIVATE)
         val savedDens = prefs0.getFloat("dens_${product}_arrumado", 0f)
         if (savedDens > 0f) { density = savedDens.toDouble(); calibratedDensity = density }
@@ -200,7 +201,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v1.18 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v2.0 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -208,7 +209,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v1.18"
+            text = "Scanner v2.0"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -229,7 +230,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         val flash = Button(this).apply { text = "Lanterna"; setOnClickListener { toggleFlash() } }
         val hist = Button(this).apply { text = "Histórico"; setOnClickListener { showHistory() } }
         val send = Button(this).apply {
-            text = "ENVIAR AO FLV"; textSize = 18f
+            text = if (intent?.getBooleanExtra("integrado", false) == true) "USAR VOLUME" else "ENVIAR AO FLV"; textSize = 18f
             setOnClickListener { sendToFlv() }
         }
         val bars = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -370,6 +371,16 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             "${if (product.isEmpty()) "produto" else product} · ${"%.3f".format(Locale.US, r.first)} m³ · ${"%.0f".format(Locale.US, kg)} kg"
         val old = (prefs.getString("historico", "") ?: "").lines().filter { it.isNotBlank() }.take(19)
         prefs.edit().putString("historico", (listOf(entry) + old).joinToString("\n")).apply()
+        if (intent?.getBooleanExtra("integrado", false) == true) {
+            // Scanner dentro do FLV: devolve o volume pra tela que chamou,
+            // sem link e sem recarregar a pagina.
+            val out = Intent()
+            out.putExtra("volume", r.first); out.putExtra("kg", kg)
+            out.putExtra("altura", r.second); out.putExtra("pico", r.third)
+            out.putExtra("produto", product); out.putExtra("origem", origin)
+            out.putExtra("densidadeCalibrada", calibratedDensity)
+            setResult(RESULT_OK, out); finish(); return
+        }
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 

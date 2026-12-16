@@ -9,8 +9,8 @@ android {
         applicationId "br.flv.arcore"
         minSdk 24
         targetSdk 34
-        versionCode 20
-        versionName "1.18"
+        versionCode 21
+        versionName "2.0"
     }
     buildTypes { release { minifyEnabled false } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
