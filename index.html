@@ -440,7 +440,7 @@ function resetAll(){if(prompt('Para apagar todos os dados, digite APAGAR:')!=='A
 function voiceMatchesSection(){let es=Object.entries(state.matches);if(!es.length)return `<div class="sectionlabel">APRENDIZADO DE VOZ</div><div class="empty"><strong>Nada aprendido ainda</strong>Quando a voz ficar na dúvida e você escolher o produto certo, o jeito que você falou fica salvo aqui.</div>`;
  return `<div class="sectionlabel">APRENDIZADO DE VOZ · ${es.length}</div><div class="productlist">${es.map(([k,id])=>{let pr=product(id);return `<div class="productrow"><div class="info"><div class="name">\u201C${esc(k)}\u201D</div><div class="sub">\u2192 ${esc(pr?pr.name:'(produto removido)')}</div></div><button class="mini danger" aria-label="Esquecer" onclick="forgetVoiceMatch('${esc(k)}')">${ico('trash','sm')}</button></div>`}).join('')}</div><p class="tiny muted" style="margin-top:8px">O jeito que você falou fica salvo e vale também para a conferência de NF-e. Toque na lixeira para o app esquecer.</p>`}
 function forgetVoiceMatch(k){let id=state.matches[k];delete state.matches[k];let pr=product(id);if(pr&&pr.aliases)pr.aliases=pr.aliases.filter(a=>norm(a)!==k);persist();render();toast('Associação esquecida')}
-function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.10.4 Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
+function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.10.5 Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
 
 // ---------- Modais e menu ----------
 function showModal(title,body,extra=''){modal=title;$('#portal').innerHTML=`<div class="overlay" onclick="closeModal()"><div class="modal ${extra}" onclick="event.stopPropagation()" role="dialog"><div class="row between modalheader"><div><div class="eyebrow">FLV · OPERAÇÃO</div><h2>${title}</h2></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${body}</div></div>`}
@@ -724,7 +724,8 @@ function renderBalance(){
  return `<div class="panel"><div class="eyebrow">BALANÇO · INVENTÁRIO COM CÂMERA</div>
  <p class="small muted" style="margin:9px 0;line-height:1.6">Sub-app separado: a contagem de inventário fica aqui dentro e <strong>não mistura com o estoque nem com o pedido</strong>. Tire foto da banca, estime, confira e feche o inventário do dia.</p>
  <div class="actions"><button class="primary btnlabel" onclick="newBalanceSession()">${ico('plus','sm')}<span>Novo inventário</span></button>
- <button class="outline btnlabel" onclick="openNewTraining()">${ico('camera','sm')}<span>Treinamento por caixas</span></button></div></div>
+ <button class="outline btnlabel" onclick="openNewTraining()">${ico('camera','sm')}<span>Treinamento por caixas</span></button>
+ <button class="outline btnlabel" onclick="openBeforeAfter()">${ico('spark','sm')}<span>Treino antes/depois</span></button></div></div>
  ${trainings().length?`<div class="sectionlabel">TREINAMENTOS</div><div class="productlist">${trainings().map(t=>{let pr=product(t.pid),tot=trainTotals(t);return `<div class="productrow clickrow" onclick="openTraining('${t.id}')"><div class="tile">${ico('camera')}</div><div class="info"><div class="name">${esc(pr?pr.name:'Produto')}</div><div class="sub">${esc(t.date.split('-').reverse().join('/'))} · ${tot.boxes} caixas · ${fmt(tot.kg)} kg · ${tot.steps} fotos · ${t.closed?'fechado':'em andamento'}</div></div><span class="muted">${ico('chevRight','sm')}</span></div>`}).join('')}</div>`:''}
  <div class="sectionlabel">INVENTÁRIOS</div>
  ${sessions.length?`<div class="productlist">${sessions.map(s=>{let t=balanceTotals(s);return `<div class="productrow clickrow" onclick="openBalanceSession('${s.id}')"><div class="tile">${ico('camera')}</div><div class="info"><div class="name">Inventário ${esc(s.date.split('-').reverse().join('/'))}</div><div class="sub">${t.count} itens · ${fmt(t.kg)} kg${t.emb?' · '+fmt(t.emb)+' emb.':''} · ${s.closed?'Fechado':'Aberto'}</div></div><span class="muted">${ico('chevRight','sm')}</span></div>`}).join('')}</div>`
@@ -892,6 +893,89 @@ function balanceMirror(){let sess=balanceSession();if(!sess)return;let t=balance
  showModal('Espelho do inventário',`<pre style="white-space:pre-wrap;font:13px system-ui;line-height:1.6">${esc(lines.join('\n'))}</pre>
  <div class="actions"><button class="primary" onclick="navigator.clipboard?.writeText(${JSON.stringify(lines.join('\n'))});toast('Espelho copiado')">Copiar</button>
  <button class="outline" onclick="exportBalanceCSV()">Exportar CSV</button></div>`)}
+
+
+// ---------- Treino antes/depois (abastecimento) ----------
+// Nao sabe quanto ja tem na banca: escaneia baguncada, arruma e escaneia,
+// coloca caixa de kg conhecidos e escaneia. Densidade = kg colocados /
+// diferenca de volume na MESMA arrumacao. Scan 1->2 mede o efeito de arrumar.
+let baTrain=null;
+function baList(){let inv=inventory();if(!Array.isArray(inv.beforeAfter))inv.beforeAfter=[];return inv.beforeAfter}
+function openBeforeAfter(id){
+ let t=id?baList().find(x=>x.id===id):null;
+ if(!t){t={id:uid(),date:today(),pid:'',vMessy:'',vArranged:'',vAfter:'',kgAdded:'',boxes:'',done:false};baList().unshift(t);persist()}
+ baTrain=t;renderBeforeAfter();
+}
+function baField(label,key,ph,step){
+ return `<div class="field"><label>${label}</label><div class="row"><input id="ba_${key}" type="number" inputmode="decimal" min="0" step="any" value="${baTrain[key]||''}" placeholder="${ph}" style="flex:1;min-width:0" oninput="baTrain.${key}=this.value;baCalc()"><button type="button" class="primary" onclick="baScan('${step}')">Escanear</button></div></div>`;
+}
+function renderBeforeAfter(){
+ let t=baTrain;if(!t)return;
+ let opts=state.products.slice().sort(byName).map(p=>`<option value="${p.id}" ${p.id===t.pid?'selected':''}>${esc(p.name)}</option>`).join('');
+ showModal('Treino antes/depois',`
+ <div class="notice tiny" style="line-height:1.6">Pra quando você <strong>não sabe quanto já tem</strong> na banca e vai abastecer com caixa de kg conhecidos.<br>
+ 1. Escaneie a banca <strong>como está</strong> (bagunçada).<br>
+ 2. <strong>Arruma</strong> só o que já tinha e escaneie de novo.<br>
+ 3. Coloque a caixa, informe os kg e escaneie o <strong>depois</strong>.<br>
+ A densidade sai da diferença entre o passo 3 e o 2, na mesma arrumação. Sem tempo pro passo 1, pode pular ele.</div>
+ <div class="field" style="margin-top:12px"><label>Produto</label><select id="ba_pid" onchange="baTrain.pid=this.value;persist()"><option value="">Escolha o produto…</option>${opts}</select></div>
+ ${baField('1 · Volume como está (bagunçada) m³','vMessy','ex.: 0,080','vMessy')}
+ ${baField('2 · Volume arrumada, antes de abastecer m³','vArranged','ex.: 0,072','vArranged')}
+ <div class="formgrid"><div class="field"><label>Caixas colocadas</label><input id="ba_boxes" type="number" inputmode="decimal" min="0" step="any" value="${t.boxes||''}" placeholder="ex.: 1" oninput="baTrain.boxes=this.value"></div>
+ <div class="field"><label>Kg líquidos colocados</label><input id="ba_kg" type="number" inputmode="decimal" min="0" step="any" value="${t.kgAdded||''}" placeholder="ex.: 20" oninput="baTrain.kgAdded=this.value;baCalc()"></div></div>
+ ${baField('3 · Volume depois de abastecer m³','vAfter','ex.: 0,117','vAfter')}
+ <div id="baResult" class="notice" style="margin:10px 0"></div>
+ <button class="primary full" onclick="baSave()">Salvar aprendizado</button>
+ <button type="button" class="outline full" style="margin-top:8px" onclick="baDelete()">Excluir este treino</button>
+ ${baList().filter(x=>x.done).length?`<div class="sectionlabel">TREINOS SALVOS</div>${baList().filter(x=>x.done).slice(0,8).map(x=>{let pr=product(x.pid);return `<div class="tiny muted" style="padding:4px 0">${esc(x.date.split('-').reverse().join('/'))} · ${esc(pr?pr.name:'Produto')} · ${fmt(x.kgAdded)} kg · densidade ${fmt(x.density)} kg/m³${x.messyFactor?' · bagunçada ocupa '+fmt(x.messyFactor*100)+'% do volume arrumado':''}</div>`}).join('')}`:''}`,'wide');
+ baCalc();
+}
+function baCalc(){
+ let t=baTrain,e=$('#baResult');if(!t||!e)return;
+ let vm=num(t.vMessy),va=num(t.vArranged),vd=num(t.vAfter),kg=num(t.kgAdded);
+ let delta=vd-va;
+ if(va>0&&vd>0&&kg>0&&delta>0.002){
+  let dens=kg/delta;
+  e.innerHTML='Diferença de volume: <strong>'+fmt(delta)+' m³</strong> para '+fmt(kg)+' kg<br>Densidade aprendida: <strong>'+fmt(dens)+' kg/m³</strong>'+
+   (vm>0&&va>0?'<br>Bagunçada ocupava <strong>'+fmt(vm/va*100)+'%</strong> do volume arrumado (mesmo peso)':'');
+ }else if(va>0&&vd>0&&delta<=0.002){
+  e.innerHTML='⚠️ O volume depois não cresceu o bastante. Confira os scans (mesmos cantos, mesma arrumação) antes de salvar.';
+ }else{
+  e.innerHTML='Preencha os volumes dos passos 2 e 3 e os kg colocados para ver a densidade.';
+ }
+}
+function baScan(step){
+ let t=baTrain;if(!t)return;
+ if(!t.pid)return toast('Escolha o produto primeiro');
+ t.vMessy=$('#ba_vMessy')?.value||t.vMessy;t.vArranged=$('#ba_vArranged')?.value||t.vArranged;
+ t.vAfter=$('#ba_vAfter')?.value||t.vAfter;t.kgAdded=$('#ba_kg')?.value||t.kgAdded;t.boxes=$('#ba_boxes')?.value||t.boxes;
+ persist();
+ try{localStorage.setItem('flv-ba-step',JSON.stringify({id:t.id,step}))}catch(e){}
+ openArApp(t.pid);
+}
+function baSave(){
+ let t=baTrain;if(!t)return;
+ t.pid=$('#ba_pid')?.value||t.pid;
+ t.vMessy=$('#ba_vMessy')?.value||t.vMessy;t.vArranged=$('#ba_vArranged')?.value||t.vArranged;
+ t.vAfter=$('#ba_vAfter')?.value||t.vAfter;t.kgAdded=$('#ba_kg')?.value||t.kgAdded;t.boxes=$('#ba_boxes')?.value||t.boxes;
+ let vm=num(t.vMessy),va=num(t.vArranged),vd=num(t.vAfter),kg=num(t.kgAdded),delta=vd-va;
+ if(!t.pid)return toast('Escolha o produto');
+ if(!(va>0&&vd>0&&kg>0))return toast('Faltam volumes do passo 2/3 ou os kg colocados');
+ if(delta<=0.002)return toast('Volume depois não cresceu: confira os scans');
+ let dens=Math.round(kg/delta);
+ if(dens<80||dens>1000)return toast('Densidade fora do plausível ('+dens+' kg/m³): confira volumes e kg');
+ t.density=dens;t.delta=Math.round(delta*1000)/1000;
+ t.messyFactor=(vm>0&&va>0)?Math.round(vm/va*1000)/1000:null;
+ t.done=true;
+ inventory().examples.push({pid:t.pid,volumeM3:t.delta,realKg:kg,source:'antes-depois',date:today()});
+ persist();closeModal();render();
+ toast('Aprendizado salvo: '+fmt(dens)+' kg/m³');
+}
+function baDelete(){
+ if(!baTrain)return;
+ inventory().beforeAfter=baList().filter(x=>x.id!==baTrain.id);
+ baTrain=null;persist();closeModal();render();toast('Treino excluído');
+}
 
 // ---------- Treinamento por caixas (dataset da banca) ----------
 // Sequencia conhecida: foto da banca a cada caixa colocada, com kg acumulado.
@@ -1963,6 +2047,16 @@ async function boot(){
   let querBalanco=qp.get('aba')==='balanco'||location.hash==='#balanco'||qp.has('volume');
   if(querBalanco){
    let vol=num(qp.get('volume')),kg=num(qp.get('kg')),alt=num(qp.get('altura')),prod=qp.get('produto')||'';
+   let baStep=null;try{baStep=JSON.parse(localStorage.getItem('flv-ba-step')||'null')}catch(e){}
+   if(baStep&&vol>0){
+    try{localStorage.removeItem('flv-ba-step')}catch(e){}
+    history.replaceState(null,'',location.pathname);page='balance';
+    let bt=baList().find(x=>x.id===baStep.id);
+    if(bt){bt[baStep.step]=Math.round(vol*1000)/1000;persist();baTrain=bt;
+     setTimeout(()=>{renderBeforeAfter();toast('Volume do passo recebido: '+fmt(vol)+' m³')},350);
+     try{render()}catch(e){showStartupError(e)}return;
+    }
+   }
    history.replaceState(null,'',location.pathname);
    page='balance';
    if(qp.get('abrirSessao')==='1'||vol>0){
