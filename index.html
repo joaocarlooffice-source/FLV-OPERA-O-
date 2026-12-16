@@ -440,7 +440,7 @@ function resetAll(){if(prompt('Para apagar todos os dados, digite APAGAR:')!=='A
 function voiceMatchesSection(){let es=Object.entries(state.matches);if(!es.length)return `<div class="sectionlabel">APRENDIZADO DE VOZ</div><div class="empty"><strong>Nada aprendido ainda</strong>Quando a voz ficar na dúvida e você escolher o produto certo, o jeito que você falou fica salvo aqui.</div>`;
  return `<div class="sectionlabel">APRENDIZADO DE VOZ · ${es.length}</div><div class="productlist">${es.map(([k,id])=>{let pr=product(id);return `<div class="productrow"><div class="info"><div class="name">\u201C${esc(k)}\u201D</div><div class="sub">\u2192 ${esc(pr?pr.name:'(produto removido)')}</div></div><button class="mini danger" aria-label="Esquecer" onclick="forgetVoiceMatch('${esc(k)}')">${ico('trash','sm')}</button></div>`}).join('')}</div><p class="tiny muted" style="margin-top:8px">O jeito que você falou fica salvo e vale também para a conferência de NF-e. Toque na lixeira para o app esquecer.</p>`}
 function forgetVoiceMatch(k){let id=state.matches[k];delete state.matches[k];let pr=product(id);if(pr&&pr.aliases)pr.aliases=pr.aliases.filter(a=>norm(a)!==k);persist();render();toast('Associação esquecida')}
-function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.10.10 Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
+function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.10.11 Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
 
 // ---------- Modais e menu ----------
 function showModal(title,body,extra=''){modal=title;$('#portal').innerHTML=`<div class="overlay" onclick="closeModal()"><div class="modal ${extra}" onclick="event.stopPropagation()" role="dialog"><div class="row between modalheader"><div><div class="eyebrow">FLV · OPERAÇÃO</div><h2>${title}</h2></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${body}</div></div>`}
@@ -1241,8 +1241,33 @@ function applyRelief(){
 // distancia vertical do ponto ate a borda frontal da base, convertida
 // pela escala px/m da frente da banca.
 let liveRelief={pid:'',stream:null,corners:[],points:[],timer:null,result:null};
+window.flvScanResult=function(r){
+ let vol=num(r.volume);if(!(vol>0))return;
+ let origem=String(r.origem||state.pendingScanOrigin||'');
+ if(state.pendingScanOrigin){state.pendingScanOrigin='';persist()}
+ if(origem.startsWith('treino:')){
+  let pp=origem.split(':'),bt=baList().find(x=>x.id===pp[1]);
+  if(bt&&pp[2]){bt[pp[2]]=Math.round(vol*1000)/1000;persist();baTrain=bt;page='balance';render();renderBeforeAfter();
+   toast('Volume do passo recebido: '+fmt(vol)+' m³');return;}
+ }
+ page='balance';
+ let sess=inventory().sessions.find(x=>x.date===today()&&!x.closed);
+ if(!sess){sess={id:uid(),date:today(),createdAt:new Date().toISOString(),closed:false,items:{}};inventory().sessions.unshift(sess);persist()}
+ balanceSessionId=sess.id;render();
+ let alvo=r.produto?state.products.find(x=>norm(x.name)===norm(r.produto)):null;
+ if(alvo){openBalanceItem(alvo.id);balanceVolume=vol;balanceEstKg=num(r.kg);
+  let k=$('#balKg');if(k&&num(r.kg)>0)k.value=r.kg;
+  let h=$('#balHei');if(h&&num(r.altura)>0)h.value=r.altura;
+  let n=$('#balanceEstNote');
+  if(n)n.innerHTML='Scanner AR: volume <strong>'+fmt(vol)+' m³</strong> · <strong>'+fmt(num(r.kg))+' kg</strong>. Confira e toque em Salvar no inventário.';}
+ toast('Volume do Scanner AR recebido no Balanço');
+};
 async function openArApp(pid,origem){
  let p=product(pid),dens=balanceDensity(pid).density||balanceDefaultDensity(p||{name:''});
+ if(window.FlvNative&&FlvNative.scan){ // scanner dentro do app: sem link, sem recarregar
+  toast('Abrindo a câmera do scanner…');
+  FlvNative.scan(p?p.name:'',dens,origem||'');return;
+ }
  let url='intent://scan?produto='+encodeURIComponent(p?p.name:'')+'&densidade='+dens+(origem?'&origem='+encodeURIComponent(origem):'')+
   '#Intent;scheme=flvar;package=br.flv.arcore;end';
  toast('Abrindo o FLV Scanner AR…');
