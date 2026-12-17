@@ -124,7 +124,8 @@ class FlvActivity : Activity() {
             val dens = data.getDoubleExtra("densidadeCalibrada", 0.0)
             val produto = (data.getStringExtra("produto") ?: "").replace("'", "")
             val origem = (data.getStringExtra("origem") ?: "").replace("'", "")
-            val js = "window.flvScanResult && window.flvScanResult({volume:$vol,kg:$kg,altura:$alt,pico:$pico,densidadeCalibrada:$dens,produto:'$produto',origem:'$origem'})"
+            val malha = (data.getStringExtra("malha") ?: "").replace("'", "")
+            val js = "window.flvScanResult && window.flvScanResult({volume:$vol,kg:$kg,altura:$alt,pico:$pico,densidadeCalibrada:$dens,produto:'$produto',origem:'$origem',malha:'$malha'})"
             web.evaluateJavascript(js, null)
         }
     }

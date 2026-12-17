@@ -208,7 +208,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v2.2 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v2.3 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -216,7 +216,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v2.2"
+            text = "Scanner v2.3"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -373,6 +373,20 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             .setMessage(if (hist.isEmpty()) "Nenhum scan enviado ainda." else hist)
             .setPositiveButton("Fechar", null).show()
     }
+    // Malha 16x16 (alturas em cm) p/ o FLV salvar e mostrar o modelo 3D.
+    private fun meshString(): String {
+        val sb = StringBuilder()
+        for (gy in 0 until 16) for (gx in 0 until 16) {
+            var sum = 0f; var cnt = 0
+            for (dy in 0..1) for (dx in 0..1) {
+                val h = depthCells[(gy * 2 + dy) * gridX + (gx * 2 + dx)]
+                if (h >= 0f) { sum += h; cnt++ }
+            }
+            if (sb.isNotEmpty()) sb.append(',')
+            sb.append(if (cnt > 0) Math.round(sum / cnt * 100) else 0)
+        }
+        return sb.toString()
+    }
     private fun sendToFlv() {
         val r = lastResult
         if (r == null) { Toast.makeText(this, "Marque os 4 cantos e gire em volta para mapear o relevo (ou toque 3 pontos da pilha)", Toast.LENGTH_LONG).show(); return }
@@ -395,6 +409,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             out.putExtra("altura", r.second); out.putExtra("pico", r.third)
             out.putExtra("produto", product); out.putExtra("origem", origin)
             out.putExtra("densidadeCalibrada", calibratedDensity)
+            out.putExtra("malha", meshString())
             setResult(RESULT_OK, out); finish(); return
         }
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
