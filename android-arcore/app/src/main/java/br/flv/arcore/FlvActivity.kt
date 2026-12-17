@@ -125,7 +125,8 @@ class FlvActivity : Activity() {
             val produto = (data.getStringExtra("produto") ?: "").replace("'", "")
             val origem = (data.getStringExtra("origem") ?: "").replace("'", "")
             val malha = (data.getStringExtra("malha") ?: "").replace("'", "")
-            val js = "window.flvScanResult && window.flvScanResult({volume:$vol,kg:$kg,altura:$alt,pico:$pico,densidadeCalibrada:$dens,produto:'$produto',origem:'$origem',malha:'$malha'})"
+            val arranjo = (data.getStringExtra("arranjo") ?: "").replace("'", "")
+            val js = "window.flvScanResult && window.flvScanResult({volume:$vol,kg:$kg,altura:$alt,pico:$pico,densidadeCalibrada:$dens,produto:'$produto',origem:'$origem',malha:'$malha',arranjo:'$arranjo'})"
             web.evaluateJavascript(js, null)
         }
     }

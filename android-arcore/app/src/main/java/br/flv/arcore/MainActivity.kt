@@ -138,6 +138,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private val workerMask = BooleanArray(gridX * gridY)
     private val workerFilled = FloatArray(gridX * gridY)
     private val workerSmooth = FloatArray(gridX * gridY)
+    @Volatile private var lastSmooth: FloatArray? = null
     private val uiMask = BooleanArray(gridX * gridY)
     private val glMask = BooleanArray(gridX * gridY)
     private val workerMedian = FloatArray(9)
@@ -208,7 +209,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v2.4 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v2.5 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -216,7 +217,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v2.4"
+            text = "Scanner v2.5"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -379,7 +380,8 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         for (gy in 0 until 16) for (gx in 0 until 16) {
             var sum = 0f; var cnt = 0
             for (dy in 0..1) for (dx in 0..1) {
-                val h = depthCells[(gy * 2 + dy) * gridX + (gx * 2 + dx)]
+                val src = lastSmooth ?: depthCells
+                val h = src[(gy * 2 + dy) * gridX + (gx * 2 + dx)]
                 if (h >= 0f) { sum += h; cnt++ }
             }
             if (sb.isNotEmpty()) sb.append(',')
@@ -409,6 +411,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             out.putExtra("altura", r.second); out.putExtra("pico", r.third)
             out.putExtra("produto", product); out.putExtra("origem", origin)
             out.putExtra("densidadeCalibrada", calibratedDensity)
+            out.putExtra("arranjo", arrangement)
             out.putExtra("malha", meshString())
             setResult(RESULT_OK, out); finish(); return
         }
@@ -696,6 +699,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         if (pts.size < 3) return
         val f = polygonFrame(pts) ?: return
         filledHeights(f, depth, workerMask, workerFilled, workerSmooth, workerMedian)
+        lastSmooth = workerSmooth.copyOf()
         // Volume + leitura calculados aqui (thread de fundo), com a mesma
         // matematica do denseVolume antigo: altura media das celulas
         // validas de dentro x area do poligono; pico = percentil 98.
@@ -1037,6 +1041,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             val fx = intr.focalLength[0] * sx; val fy = intr.focalLength[1] * sy
             val cx = intr.principalPoint[0] * sx; val cy = intr.principalPoint[1] * sy
             poseMatrices(frame.camera.pose, camMatrix, invCamMatrix)
+            centerAnchor?.let { camDistance = dist(floatArrayOf(camMatrix[12], camMatrix[13], camMatrix[14]), it.pose.translation) }
             val camY = camMatrix[13]
             val rp = raw.planes[0]; val cp = conf.planes[0]
             val rb = rp.buffer; val cb = cp.buffer
@@ -1193,7 +1198,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Plano HORIZONTAL assentado na cuba: borda (rimY robusto) - 0,04 m
         // (fundo da cuba rasa). Toque em cima do monte nao levanta a base,
         // entao o relevo assenta EM CIMA do produto, sem flutuar.
-        val o = floatArrayOf(poly[0][0], rimY(poly) - 0.035f, poly[0][2])
+        val o = floatArrayOf(poly[0][0], rimY(pts) - 0.035f, poly[0][2])
         val ex = norm(floatArrayOf(poly[1][0] - poly[0][0], 0f, poly[1][2] - poly[0][2]))
         val up = floatArrayOf(0f, 1f, 0f)
         // CORRECAO v1.4: ez apontando PARA DENTRO do poligono. Antes era
