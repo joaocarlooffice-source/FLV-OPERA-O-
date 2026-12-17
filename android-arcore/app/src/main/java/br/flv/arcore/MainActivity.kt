@@ -208,7 +208,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v2.3 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v2.4 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -216,7 +216,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v2.3"
+            text = "Scanner v2.4"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -673,7 +673,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         data.indexCount = 0; data.baseVertexCount = 0; data.lineVertexCount = 0
         if (pts.size < 2) return
         val poly = orderedPolygon(pts)
-        val baseY = rimY(pts) - 0.04f
+        val baseY = rimY(pts) - 0.035f
         if (poly.size >= 3) { // preenchimento da base: leque de triangulos
             var vi = 0; var ci = 0
             for (i in 1 until poly.size - 1) {
@@ -1075,8 +1075,8 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                                 // anel da borda: ate 4 cm fora, altura perto da borda (0,04)
                                 val nearU = u >= f.uMin - 0.04 && u < f.uMax + 0.04
                                 val nearV = v >= f.vMin - 0.04 && v < f.vMax + 0.04
-                                if (nearU && nearV && abs(h - 0.04f) < 0.05f && rim.size < 512)
-                                    rim.add(h - 0.04f)
+                                if (nearU && nearV && abs(h - 0.035f) < 0.05f && rim.size < 512)
+                                    rim.add(h - 0.035f)
                             } else if (h >= -0.02f && h <= 0.55f) {
                                 val dist = sqrt(lx * lx + ly * ly + z * z)
                                 val elevSin = (camY - pwy) / dist
@@ -1193,7 +1193,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Plano HORIZONTAL assentado na cuba: borda (rimY robusto) - 0,04 m
         // (fundo da cuba rasa). Toque em cima do monte nao levanta a base,
         // entao o relevo assenta EM CIMA do produto, sem flutuar.
-        val o = floatArrayOf(poly[0][0], rimY(poly) - 0.04f, poly[0][2])
+        val o = floatArrayOf(poly[0][0], rimY(poly) - 0.035f, poly[0][2])
         val ex = norm(floatArrayOf(poly[1][0] - poly[0][0], 0f, poly[1][2] - poly[0][2]))
         val up = floatArrayOf(0f, 1f, 0f)
         // CORRECAO v1.4: ez apontando PARA DENTRO do poligono. Antes era
@@ -1358,10 +1358,10 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             val d = sub(p, f.o)
             (dot(d, f.ex) - f.uMin) / (f.uMax - f.uMin) to (dot(d, f.ez) - f.vMin) / (f.vMax - f.vMin)
         }
-        ring.forEach { samples.add(Triple(it.first, it.second, 0.04)) } // borda = fundo + 0,04
+        ring.forEach { samples.add(Triple(it.first, it.second, 0.035)) } // borda = fundo + 0,035
         for (i in ring.indices) {
             val a = ring[i]; val b = ring[(i + 1) % ring.size]
-            samples.add(Triple((a.first + b.first) / 2, (a.second + b.second) / 2, 0.04))
+            samples.add(Triple((a.first + b.first) / 2, (a.second + b.second) / 2, 0.035))
         }
         var sum = 0.0; var maxH = 0.0; var cells = 0
         for (j in 0 until gridY) for (i in 0 until gridX) {
