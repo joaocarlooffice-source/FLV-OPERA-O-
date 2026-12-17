@@ -172,6 +172,10 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private var density = 450.0
     private var priorDensity = 450.0
     private var halfBench = false
+    // Profundidade da borda da cuba: 3,5 cm na banca real do supermercado
+    // (padrao ao abrir, sempre) ou 0 cm p/ testes em casa (mesa/chao),
+    // alternada pelo botao "Borda" na barra inferior.
+    @Volatile private var rimDepth = 0.035f
     private var stableVibrated = false
     private val volumeHistory = ArrayDeque<Pair<Long, Double>>()
     private var calibratedDensity = 0.0 // >0 apos calibracao guiada por caixas
@@ -209,7 +213,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v2.7 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v2.8 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -217,7 +221,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v2.7"
+            text = "Scanner v2.8"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -234,6 +238,16 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         val clear = Button(this).apply { text = "Limpar"; setOnClickListener { clearPoints() } }
         val undo = Button(this).apply { text = "Desfazer ponto"; setOnClickListener { undoPoint() } }
         val calib = Button(this).apply { text = "Calibrar por caixas"; setOnClickListener { calibrateByBoxes() } }
+        // Borda da cuba: 3,5 cm (banca real, padrao) x 0 cm (teste em casa
+        // em mesa/chao). Alternar zera a leitura p/ remedir com a nova base.
+        val rimBtn = Button(this).apply { text = "Borda: 3,5 cm"; setOnClickListener {
+            rimDepth = if (rimDepth > 0f) 0f else 0.035f
+            text = if (rimDepth > 0f) "Borda: 3,5 cm" else "Borda: 0 cm"
+            resetDepth(); invalidateMesh(); updateStatus()
+            Toast.makeText(this@MainActivity,
+                if (rimDepth > 0f) "Banca real: borda 3,5 cm" else "Teste em casa: borda 0 cm",
+                Toast.LENGTH_SHORT).show()
+        } }
         val freeze = Button(this).apply { text = "Congelar leitura"; setOnClickListener { freezeScan(this) } }
         val flash = Button(this).apply { text = "Lanterna"; setOnClickListener { toggleFlash() } }
         val hist = Button(this).apply { text = "Histórico"; setOnClickListener { showHistory() } }
@@ -247,7 +261,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         val bars = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         bars.addView(rowOf(freeze, flash, hist, half))
-        bars.addView(rowOf(clear, undo, calib))
+        bars.addView(rowOf(clear, undo, calib, rimBtn))
         bars.addView(send, LinearLayout.LayoutParams(-1, -2))
         root.addView(bars, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
@@ -694,7 +708,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         data.indexCount = 0; data.baseVertexCount = 0; data.lineVertexCount = 0
         if (pts.size < 2) return
         val poly = orderedPolygon(pts)
-        val baseY = rimY(pts) - 0.035f
+        val baseY = rimY(pts) - rimDepth
         if (poly.size >= 3) { // preenchimento da base: leque de triangulos
             var vi = 0; var ci = 0
             for (i in 1 until poly.size - 1) {
@@ -1095,11 +1109,11 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
                             val inU = u >= f.uMin && u < f.uMax
                             val inV = v >= f.vMin && v < f.vMax
                             if (!inU || !inV) {
-                                // anel da borda: ate 4 cm fora, altura perto da borda (0,04)
+                                // anel da borda: ate 4 cm fora, altura perto da borda (rimDepth)
                                 val nearU = u >= f.uMin - 0.04 && u < f.uMax + 0.04
                                 val nearV = v >= f.vMin - 0.04 && v < f.vMax + 0.04
-                                if (nearU && nearV && abs(h - 0.035f) < 0.05f && rim.size < 512)
-                                    rim.add(h - 0.035f)
+                                if (nearU && nearV && abs(h - rimDepth) < 0.05f && rim.size < 512)
+                                    rim.add(h - rimDepth)
                             } else if (h >= -0.02f && h <= 0.55f) {
                                 val dist = sqrt(lx * lx + ly * ly + z * z)
                                 val elevSin = (camY - pwy) / dist
@@ -1213,10 +1227,10 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     private fun polygonFrame(pts: List<FloatArray>): PolyFrame? {
         if (pts.size < 3) return null
         val poly = orderedPolygon(pts)
-        // Plano HORIZONTAL assentado na cuba: borda (rimY robusto) - 0,04 m
-        // (fundo da cuba rasa). Toque em cima do monte nao levanta a base,
-        // entao o relevo assenta EM CIMA do produto, sem flutuar.
-        val o = floatArrayOf(poly[0][0], rimY(pts) - 0.035f, poly[0][2])
+        // Plano HORIZONTAL assentado na cuba: borda (rimY robusto) - rimDepth
+        // (fundo da cuba rasa; 0 no teste em casa). Toque em cima do monte
+        // nao levanta a base, entao o relevo assenta EM CIMA do produto.
+        val o = floatArrayOf(poly[0][0], rimY(pts) - rimDepth, poly[0][2])
         val ex = norm(floatArrayOf(poly[1][0] - poly[0][0], 0f, poly[1][2] - poly[0][2]))
         val up = floatArrayOf(0f, 1f, 0f)
         // CORRECAO v1.4: ez apontando PARA DENTRO do poligono. Antes era
@@ -1381,10 +1395,10 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             val d = sub(p, f.o)
             (dot(d, f.ex) - f.uMin) / (f.uMax - f.uMin) to (dot(d, f.ez) - f.vMin) / (f.vMax - f.vMin)
         }
-        ring.forEach { samples.add(Triple(it.first, it.second, 0.035)) } // borda = fundo + 0,035
+        ring.forEach { samples.add(Triple(it.first, it.second, rimDepth.toDouble())) } // borda = fundo + rimDepth
         for (i in ring.indices) {
             val a = ring[i]; val b = ring[(i + 1) % ring.size]
-            samples.add(Triple((a.first + b.first) / 2, (a.second + b.second) / 2, 0.035))
+            samples.add(Triple((a.first + b.first) / 2, (a.second + b.second) / 2, rimDepth.toDouble()))
         }
         var sum = 0.0; var maxH = 0.0; var cells = 0
         for (j in 0 until gridY) for (i in 0 until gridX) {
