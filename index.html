@@ -441,7 +441,7 @@ function resetAll(){if(prompt('Para apagar todos os dados, digite APAGAR:')!=='A
 function voiceMatchesSection(){let es=Object.entries(state.matches);if(!es.length)return `<div class="sectionlabel">APRENDIZADO DE VOZ</div><div class="empty"><strong>Nada aprendido ainda</strong>Quando a voz ficar na dúvida e você escolher o produto certo, o jeito que você falou fica salvo aqui.</div>`;
  return `<div class="sectionlabel">APRENDIZADO DE VOZ · ${es.length}</div><div class="productlist">${es.map(([k,id])=>{let pr=product(id);return `<div class="productrow"><div class="info"><div class="name">\u201C${esc(k)}\u201D</div><div class="sub">\u2192 ${esc(pr?pr.name:'(produto removido)')}</div></div><button class="mini danger" aria-label="Esquecer" onclick="forgetVoiceMatch('${esc(k)}')">${ico('trash','sm')}</button></div>`}).join('')}</div><p class="tiny muted" style="margin-top:8px">O jeito que você falou fica salvo e vale também para a conferência de NF-e. Toque na lixeira para o app esquecer.</p>`}
 function forgetVoiceMatch(k){let id=state.matches[k];delete state.matches[k];let pr=product(id);if(pr&&pr.aliases)pr.aliases=pr.aliases.filter(a=>norm(a)!==k);persist();render();toast('Associação esquecida')}
-function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos · ${(state.inventory?.examples||[]).length} exemplos de treino · ${(state.inventory?.sessions||[]).length} inventários<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.10.21 Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
+function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos · ${(state.inventory?.examples||[]).length} exemplos de treino · ${(state.inventory?.sessions||[]).length} inventários<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.10.22 Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
 
 // ---------- Modais e menu ----------
 function showModal(title,body,extra=''){modal=title;$('#portal').innerHTML=`<div class="overlay" onclick="closeModal()"><div class="modal ${extra}" onclick="event.stopPropagation()" role="dialog"><div class="row between modalheader"><div><div class="eyebrow">FLV · OPERAÇÃO</div><h2>${title}</h2></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${body}</div></div>`}
@@ -746,7 +746,8 @@ function renderBalance(){
  <p class="small muted" style="margin:9px 0;line-height:1.6">Sub-app separado: a contagem de inventário fica aqui dentro e <strong>não mistura com o estoque nem com o pedido</strong>. Tire foto da banca, estime, confira e feche o inventário do dia.</p>
  <div class="actions"><button class="primary btnlabel" onclick="newBalanceSession()">${ico('plus','sm')}<span>Novo inventário</span></button>
  <button class="outline btnlabel" onclick="openNewTraining()">${ico('camera','sm')}<span>Treinamento por caixas</span></button>
- <button class="outline btnlabel" onclick="openBeforeAfter()">${ico('spark','sm')}<span>Treino antes/depois</span></button></div></div>
+ <button class="outline btnlabel" onclick="openBeforeAfter()">${ico('spark','sm')}<span>Treino antes/depois</span></button>
+ <button class="primary btnlabel" onclick="openAiTraining()">${ico('spark','sm')}<span>Treinamento da IA · salvar no repositório</span></button></div></div>
  ${trainings().length?`<div class="sectionlabel">TREINAMENTOS</div><div class="productlist">${trainings().map(t=>{let pr=product(t.pid),tot=trainTotals(t);return `<div class="productrow clickrow" onclick="openTraining('${t.id}')"><div class="tile">${ico('camera')}</div><div class="info"><div class="name">${esc(pr?pr.name:'Produto')}</div><div class="sub">${esc(t.date.split('-').reverse().join('/'))} · ${tot.boxes} caixas · ${fmt(tot.kg)} kg · ${tot.steps} fotos · ${t.closed?'fechado':'em andamento'}</div></div><span class="muted">${ico('chevRight','sm')}</span></div>`}).join('')}</div>`:''}
  <div class="sectionlabel">INVENTÁRIOS</div>
  ${sessions.length?`<div class="productlist">${sessions.map(s=>{let t=balanceTotals(s);return `<div class="productrow clickrow" onclick="openBalanceSession('${s.id}')"><div class="tile">${ico('camera')}</div><div class="info"><div class="name">Inventário ${esc(s.date.split('-').reverse().join('/'))}</div><div class="sub">${t.count} itens · ${fmt(t.kg)} kg${t.emb?' · '+fmt(t.emb)+' emb.':''} · ${s.closed?'Fechado':'Aberto'}</div></div><span class="muted">${ico('chevRight','sm')}</span></div>`}).join('')}</div>`
@@ -1114,6 +1115,56 @@ function exportTraining(){let t=training();if(!t)return;let p=product(t.pid);
  product:p?{name:p.name,code:p.code,unit:p.unit,capacity:p.capacity}:null,bench:t.bench,kgPerBox:t.kgPerBox,steps:t.steps},null,2),'application/json');
  toast('Dataset exportado com fotos e pesos')}
 
+// ---------- Treinamento da IA (app individual dentro do scanner) ----------
+function openAiTraining(){
+ let ex=inventory().examples||[],sess=inventory().sessions||[];
+ let byProd={};ex.forEach(e=>{let pr=product(e.pid);let n=pr?pr.name:'Produto';byProd[n]=(byProd[n]||0)+1});
+ let rows=Object.entries(byProd).sort((a,b)=>b[1]-a[1]).map(([n,c])=>`<div class="tiny" style="padding:4px 0">${esc(n)} · ${c} exemplo(s)</div>`).join('');
+ showModal('Treinamento da IA nas bancas',`
+ <div class="notice tiny" style="line-height:1.6">Aqui fica tudo que o scanner aprende: calibrações por caixas, treinos antes/depois, perdas retiradas e inventários com modelo 3D. Salvando no seu repositório <strong>privado</strong>, esses dados servem pras próximas contagens e pra instalação nova já abrir treinada.</div>
+ <div class="sectionlabel">APRENDIZADO GUARDADO NESTE APARELHO</div>
+ <div class="notice">${ex.length} exemplo(s) de densidade · ${sess.length} inventário(s)${rows?'<hr class="divider">'+rows:''}</div>
+ <div class="actions" style="margin-top:12px">
+ <button class="primary btnlabel" onclick="openBeforeAfter()">${ico('camera','sm')}<span>Treinar banca agora</span></button>
+ <button class="outline btnlabel" onclick="syncAiTraining()">${ico('upload','sm')}<span>Salvar tudo no repositório</span></button></div>
+ <div class="tiny muted" style="margin-top:8px;line-height:1.5">${trainToken()?'Token guardado neste aparelho.':'Sem token ainda: ao salvar, o app pede o token do repositório privado (fica só neste aparelho, nunca no chat).'}</div>`,'wide');
+}
+async function syncAiTraining(){
+ if(!trainToken()){
+  showModal('Salvar no seu repositório',`<div class="notice tiny" style="line-height:1.6">Crie um token no GitHub (Settings → Developer settings → Fine-grained tokens) só para o repositório <strong>privado</strong> ${TRAIN_REPO.owner}/${TRAIN_REPO.repo}, permissão <strong>Contents: Read and write</strong>, e cole abaixo. Fica só neste aparelho.</div>
+  <div class="field" style="margin-top:12px"><label>Token do GitHub</label><input id="trainTokenInput" type="password" placeholder="github_pat_..." autocomplete="off"></div>
+  <div class="actions" style="margin-top:12px"><button class="outline" onclick="closeModal()">Agora não</button>
+  <button class="primary" onclick="saveAiToken()">Salvar token e enviar</button></div>`);
+  return;
+ }
+ let device='aparelho';try{device=localStorage.getItem('flv-device-id')||'';if(!device){device='dev-'+Math.random().toString(36).slice(2,10);localStorage.setItem('flv-device-id',device)}}catch(e){}
+ let payload=JSON.stringify({app:'FLV Treinamento da IA',schemaVersion:1,savedAt:new Date().toISOString(),device,
+  bench:{len:.90,wid:.90,depth:.035},
+  products:state.products.map(pr=>({name:pr.name,code:pr.code,family:productFamily(pr),capacity:pr.capacity,unit:pr.unit})),
+  examples:inventory().examples||[],beforeAfter:baList(),sessions:inventory().sessions||[]},null,2);
+ let path='treinamento-ia/'+device+'-'+today()+'.json';
+ let headers={'Authorization':'Bearer '+trainToken(),'Accept':'application/vnd.github+json','Content-Type':'application/json'};
+ let api='https://api.github.com/repos/'+TRAIN_REPO.owner+'/'+TRAIN_REPO.repo+'/contents/'+path;
+ toast('Salvando treinamento no repositório…');
+ try{
+  let sha=null,get=await fetch(api,{headers});
+  if(get.ok){let j=await get.json();sha=j.sha}
+  let body={message:'Treinamento IA '+today()+' · '+(inventory().examples||[]).length+' exemplos',
+   content:btoa(unescape(encodeURIComponent(payload)))};
+  if(sha)body.sha=sha;
+  let r=await fetch(api,{method:'PUT',headers,body:JSON.stringify(body)});
+  if(r.status===401||r.status===403){toast('Token recusado · confira a permissão Contents do repositório privado');return}
+  if(!r.ok){toast('GitHub respondeu '+r.status+' · dados continuam salvos no aparelho');return}
+  try{localStorage.setItem('flv-ai-sync-at',new Date().toISOString())}catch(e){}
+  soundSuccess(false);toast('Treinamento salvo no seu repositório privado');
+ }catch(e){toast('Sem conexão · dados continuam salvos no aparelho, tente depois')}
+}
+function saveAiToken(){
+ let v=($('#trainTokenInput')?.value||'').trim();
+ if(!v)return toast('Cole o token do GitHub');
+ try{localStorage.setItem('flv-github-token',v)}catch(e){}
+ closeModal();syncAiTraining();
+}
 // Salvar dataset no repositorio privado do Joao (FLV-OPERA-O), via token dele.
 // Token fica so no aparelho, fora do backup e fora do codigo.
 const TRAIN_REPO={owner:'joaocarlooffice-source',repo:'FLV-OPERA-O'};
