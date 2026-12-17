@@ -209,7 +209,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v2.6 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v2.7 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -217,7 +217,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v2.6"
+            text = "Scanner v2.7"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -242,7 +242,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             Toast.makeText(this@MainActivity, if (halfBench) "Meia banca: 2 primeiros toques na borda de inox, 2 na divisa" else "Banca inteira", Toast.LENGTH_LONG).show()
         } }
         val send = Button(this).apply {
-            text = if (intent?.getBooleanExtra("integrado", false) == true) "USAR VOLUME" else "ENVIAR"; textSize = 18f
+            text = if (intent?.getBooleanExtra("integrado", false) == true) "USAR VOLUME" else "ENVIAR AO BALANÇO"; textSize = 18f
             setOnClickListener { onSendClicked() }
         }
         val bars = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -290,8 +290,8 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
 
     // Calibracao guiada: com a banca escaneada, Joao informa quantas caixas
     // tem nela e o kg liquido por caixa. Densidade real = kg total / volume.
-    // Vale na hora para o kg da tela e vai junto no envio ao FLV, que guarda
-    // como exemplo aprendido do produto.
+    // Vale na hora para o kg da tela e, no retorno ao FLV integrado, volta
+    // junto para ser guardado como exemplo aprendido do produto.
     private fun calibrateByBoxes() {
         val r = lastResult
         if (r == null || r.first <= 0.005) {
@@ -374,7 +374,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             .setMessage(if (hist.isEmpty()) "Nenhum scan enviado ainda." else hist)
             .setPositiveButton("Fechar", null).show()
     }
-    // Malha 16x16 (alturas em cm) p/ o FLV salvar e mostrar o modelo 3D.
+    // Malha 16x16 (alturas em cm) p/ o destino salvar e mostrar o modelo 3D.
     private fun meshString(): String {
         val sb = StringBuilder()
         for (gy in 0 until 16) for (gx in 0 until 16) {
@@ -389,18 +389,11 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         return sb.toString()
     }
-    // Botao ENVIAR: dentro do FLV (integrado) devolve direto, como sempre.
-    // Fora, oferece o destino: aplicativo novo Balanço Hortifruti ou FLV.
+    // Botao de envio: dentro do FLV (integrado) devolve direto, como sempre.
+    // Fora, abre somente o aplicativo Balanço Hortifruti, sem escolha.
     private fun onSendClicked() {
-        if (intent?.getBooleanExtra("integrado", false) == true) { sendToFlv(); return }
-        if (lastResult == null) { Toast.makeText(this, "Marque os 4 cantos e gire em volta para mapear o relevo (ou toque 3 pontos da pilha)", Toast.LENGTH_LONG).show(); return }
-        AlertDialog.Builder(this)
-            .setTitle("Enviar scan para onde?")
-            .setItems(arrayOf<CharSequence>("Balanço Hortifruti (aplicativo novo)", "FLV")) { _, which ->
-                if (which == 0) sendToBalanco() else sendToFlv()
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
+        if (intent?.getBooleanExtra("integrado", false) == true) { returnVolumeToFlv(); return }
+        sendToBalanco()
     }
     private fun recordHistory(r: Triple<Double, Double, Double>, kg: Double) {
         val prefs = getSharedPreferences("flv-scanner", MODE_PRIVATE)
@@ -426,29 +419,21 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         recordHistory(r, r.first * density)
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
-    private fun sendToFlv() {
+    private fun returnVolumeToFlv() {
         val r = lastResult
         if (r == null) { Toast.makeText(this, "Marque os 4 cantos e gire em volta para mapear o relevo (ou toque 3 pontos da pilha)", Toast.LENGTH_LONG).show(); return }
         val kg = r.first * density
-        val url = "https://joaocarlooffice-source.github.io/FLV-OPERA-O-/" +
-            "?aba=balanco&abrirSessao=1&volume=${"%.3f".format(Locale.US, r.first)}&kg=${"%.1f".format(Locale.US, kg)}&altura=${"%.2f".format(Locale.US, r.second)}&pico=${"%.2f".format(Locale.US, r.third)}" +
-            (if (product.isNotEmpty()) "&produto=${Uri.encode(product)}" else "") +
-                (if (origin.isNotEmpty()) "&origem=${Uri.encode(origin)}" else "") +
-                (if (calibratedDensity > 0) "&densidadeCalibrada=${"%.0f".format(java.util.Locale.US, calibratedDensity)}&arranjo=$arrangement" else "") + "#balanco"
         recordHistory(r, kg)
-        if (intent?.getBooleanExtra("integrado", false) == true) {
-            // Scanner dentro do FLV: devolve o volume pra tela que chamou,
-            // sem link e sem recarregar a pagina.
-            val out = Intent()
-            out.putExtra("volume", r.first); out.putExtra("kg", kg)
-            out.putExtra("altura", r.second); out.putExtra("pico", r.third)
-            out.putExtra("produto", product); out.putExtra("origem", origin)
-            out.putExtra("densidadeCalibrada", calibratedDensity)
-            out.putExtra("arranjo", arrangement)
-            out.putExtra("malha", meshString())
-            setResult(RESULT_OK, out); finish(); return
-        }
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        // Scanner dentro do FLV: devolve o volume pra tela que chamou,
+        // sem link e sem recarregar a pagina.
+        val out = Intent()
+        out.putExtra("volume", r.first); out.putExtra("kg", kg)
+        out.putExtra("altura", r.second); out.putExtra("pico", r.third)
+        out.putExtra("produto", product); out.putExtra("origem", origin)
+        out.putExtra("densidadeCalibrada", calibratedDensity)
+        out.putExtra("arranjo", arrangement)
+        out.putExtra("malha", meshString())
+        setResult(RESULT_OK, out); finish()
     }
 
     override fun onResume() {
