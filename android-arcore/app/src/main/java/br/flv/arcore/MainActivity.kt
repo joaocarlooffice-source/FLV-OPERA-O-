@@ -209,7 +209,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         root.addView(glView, glLayoutParams())
         status = TextView(this).apply {
-            text = "Scanner v2.5 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
+            text = "Scanner v2.6 · Aponte os 4 cantos da BORDA da cuba (não em cima do produto).\nFique a 0,6–1,2 m da banca, câmera inclinada. O relevo nasce ao vivo a cada ponto."
             setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
             setBackgroundColor(0x99000000.toInt()); setPadding(28, 20, 28, 20)
         }
@@ -217,7 +217,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         // Versao SEMPRE visivel na tela (inclusive no print): acaba a duvida
         // de qual APK esta rodando no aparelho.
         val versionBadge = TextView(this).apply {
-            text = "Scanner v2.5"
+            text = "Scanner v2.6"
             setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
             setBackgroundColor(0xFF075E43.toInt()); setPadding(24, 10, 24, 10)
         }
@@ -242,8 +242,8 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             Toast.makeText(this@MainActivity, if (halfBench) "Meia banca: 2 primeiros toques na borda de inox, 2 na divisa" else "Banca inteira", Toast.LENGTH_LONG).show()
         } }
         val send = Button(this).apply {
-            text = if (intent?.getBooleanExtra("integrado", false) == true) "USAR VOLUME" else "ENVIAR AO FLV"; textSize = 18f
-            setOnClickListener { sendToFlv() }
+            text = if (intent?.getBooleanExtra("integrado", false) == true) "USAR VOLUME" else "ENVIAR"; textSize = 18f
+            setOnClickListener { onSendClicked() }
         }
         val bars = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         bars.addView(rowOf(freeze, flash, hist, half))
@@ -389,6 +389,43 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         }
         return sb.toString()
     }
+    // Botao ENVIAR: dentro do FLV (integrado) devolve direto, como sempre.
+    // Fora, oferece o destino: aplicativo novo Balanço Hortifruti ou FLV.
+    private fun onSendClicked() {
+        if (intent?.getBooleanExtra("integrado", false) == true) { sendToFlv(); return }
+        if (lastResult == null) { Toast.makeText(this, "Marque os 4 cantos e gire em volta para mapear o relevo (ou toque 3 pontos da pilha)", Toast.LENGTH_LONG).show(); return }
+        AlertDialog.Builder(this)
+            .setTitle("Enviar scan para onde?")
+            .setItems(arrayOf<CharSequence>("Balanço Hortifruti (aplicativo novo)", "FLV")) { _, which ->
+                if (which == 0) sendToBalanco() else sendToFlv()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+    private fun recordHistory(r: Triple<Double, Double, Double>, kg: Double) {
+        val prefs = getSharedPreferences("flv-scanner", MODE_PRIVATE)
+        val entry = "${java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date())} · " +
+            "${if (product.isEmpty()) "produto" else product} · ${"%.3f".format(Locale.US, r.first)} m³ · ${"%.0f".format(Locale.US, kg)} kg"
+        val old = (prefs.getString("historico", "") ?: "").lines().filter { it.isNotBlank() }.take(19)
+        prefs.edit().putString("historico", (listOf(entry) + old).joinToString("\n")).apply()
+    }
+    // Envio ao aplicativo novo Balanço Hortifruti: abre o app ja com a
+    // leitura no link (volume, alturas, cobertura, base e malha 16x16 em
+    // cm); la ele escolhe produto/estado e o kg sai da densidade aprendida.
+    private fun sendToBalanco() {
+        val r = lastResult
+        if (r == null) { Toast.makeText(this, "Marque os 4 cantos e gire em volta para mapear o relevo (ou toque 3 pontos da pilha)", Toast.LENGTH_LONG).show(); return }
+        val pts = synchronized(anchors) { anchors.map { it.pose.translation } }
+        val f = polygonFrame(pts)
+        val url = "https://joaocarlooffice-source.github.io/balanco-hortifruti/" +
+            "?scan=1&volumeM3=${"%.3f".format(Locale.US, r.first)}" +
+            "&avgHeightM=${"%.2f".format(Locale.US, r.second)}&peakM=${"%.2f".format(Locale.US, r.third)}" +
+            "&coveragePct=$bgPct" +
+            (if (f != null) "&baseComprimentoM=${"%.2f".format(Locale.US, f.lenX)}&baseLarguraM=${"%.2f".format(Locale.US, f.lenZ)}" else "") +
+            "&mesh16x16=${meshString()}"
+        recordHistory(r, r.first * density)
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }
     private fun sendToFlv() {
         val r = lastResult
         if (r == null) { Toast.makeText(this, "Marque os 4 cantos e gire em volta para mapear o relevo (ou toque 3 pontos da pilha)", Toast.LENGTH_LONG).show(); return }
@@ -398,11 +435,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
             (if (product.isNotEmpty()) "&produto=${Uri.encode(product)}" else "") +
                 (if (origin.isNotEmpty()) "&origem=${Uri.encode(origin)}" else "") +
                 (if (calibratedDensity > 0) "&densidadeCalibrada=${"%.0f".format(java.util.Locale.US, calibratedDensity)}&arranjo=$arrangement" else "") + "#balanco"
-        val prefs = getSharedPreferences("flv-scanner", MODE_PRIVATE)
-        val entry = "${java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date())} · " +
-            "${if (product.isEmpty()) "produto" else product} · ${"%.3f".format(Locale.US, r.first)} m³ · ${"%.0f".format(Locale.US, kg)} kg"
-        val old = (prefs.getString("historico", "") ?: "").lines().filter { it.isNotBlank() }.take(19)
-        prefs.edit().putString("historico", (listOf(entry) + old).joinToString("\n")).apply()
+        recordHistory(r, kg)
         if (intent?.getBooleanExtra("integrado", false) == true) {
             // Scanner dentro do FLV: devolve o volume pra tela que chamou,
             // sem link e sem recarregar a pagina.
