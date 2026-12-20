@@ -441,7 +441,7 @@ function resetAll(){if(prompt('Para apagar todos os dados, digite APAGAR:')!=='A
 function voiceMatchesSection(){let es=Object.entries(state.matches);if(!es.length)return `<div class="sectionlabel">APRENDIZADO DE VOZ</div><div class="empty"><strong>Nada aprendido ainda</strong>Quando a voz ficar na dúvida e você escolher o produto certo, o jeito que você falou fica salvo aqui.</div>`;
  return `<div class="sectionlabel">APRENDIZADO DE VOZ · ${es.length}</div><div class="productlist">${es.map(([k,id])=>{let pr=product(id);return `<div class="productrow"><div class="info"><div class="name">\u201C${esc(k)}\u201D</div><div class="sub">\u2192 ${esc(pr?pr.name:'(produto removido)')}</div></div><button class="mini danger" aria-label="Esquecer" onclick="forgetVoiceMatch('${esc(k)}')">${ico('trash','sm')}</button></div>`}).join('')}</div><p class="tiny muted" style="margin-top:8px">O jeito que você falou fica salvo e vale também para a conferência de NF-e. Toque na lixeira para o app esquecer.</p>`}
 function forgetVoiceMatch(k){let id=state.matches[k];delete state.matches[k];let pr=product(id);if(pr&&pr.aliases)pr.aliases=pr.aliases.filter(a=>norm(a)!==k);persist();render();toast('Associação esquecida')}
-function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos · ${(state.inventory?.examples||[]).length} exemplos de treino · ${(state.inventory?.sessions||[]).length} inventários<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.10.24 Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
+function renderSettings(){let b=state.settings.lastBackup;return `<div class="panel"><div class="sectionlabel" style="margin-top:0">ARMAZENAMENTO</div><p class="small muted">Os dados ficam neste navegador, neste aparelho. Faça backups frequentes: limpar os dados do navegador pode apagar o catálogo e os lançamentos.</p><div class="actions"><button class="primary btnlabel" onclick="backup()">${ico('download','sm')}<span>Backup JSON</span></button><button class="outline btnlabel" onclick="$('#restoreFile').click()">${ico('upload','sm')}<span>Restaurar</span></button></div><input id="restoreFile" type="file" class="hide" accept=".json,application/json" onchange="restore(this.files[0]);this.value=''"><div class="notice">${state.products.length} produtos · ${stats().items} itens contados · ${orderTotals().count} itens no pedido · ${state.history.length} fechamentos · ${(state.inventory?.examples||[]).length} exemplos de treino · ${(state.inventory?.sessions||[]).length} inventários<br>Último backup: ${b?datefmt(b):'nunca'} · Banco: ${db?'IndexedDB':'alternativo (localStorage)'}</div>${installEvt?`<hr class="divider"><div class="row between"><span>Instalar na tela inicial</span><button class="primary" onclick="installApp()">Instalar</button></div>`:''}<hr class="divider"><div class="row between"><span><strong>Som ao lançar</strong><div class="tiny muted">Apito de confirmação na contagem e no pedido</div></span><button class="outline" onclick="state.settings.sound=state.settings.sound===false?true:false;persist();render();if(state.settings.sound!==false)soundSuccess(false)">${state.settings.sound===false?'Desativado':'Ativado'}</button></div><hr class="divider"><div class="row between"><strong>Modo escuro</strong><button class="outline" onclick="state.settings.dark=!state.settings.dark;persist();render()">${state.settings.dark?'Ativado':'Desativado'}</button></div><hr class="divider"><button class="dangerbtn full" onclick="resetAll()">Apagar todos os dados deste aplicativo</button></div>${voiceEngineSection()}${voiceMatchesSection()}<div class="sectionlabel">SOBRE</div><div class="notice">FLV Operação · Versão 4.10.25 Aplicativo independente, sem serviços externos. Banco local IndexedDB. Voz e câmera dependem das permissões e do suporte do navegador; o reconhecimento de voz do Chrome pode exigir internet.</div>`}
 
 // ---------- Modais e menu ----------
 function showModal(title,body,extra=''){modal=title;$('#portal').innerHTML=`<div class="overlay" onclick="closeModal()"><div class="modal ${extra}" onclick="event.stopPropagation()" role="dialog"><div class="row between modalheader"><div><div class="eyebrow">FLV · OPERAÇÃO</div><h2>${title}</h2></div><button class="iconbtn" onclick="closeModal()" aria-label="Fechar">${ico('close')}</button></div>${body}</div></div>`}
@@ -1549,52 +1549,52 @@ function printMirrorHTML(kind,hid=null){let pages=printPages(kind,hid),total=pag
 function pdfTextWidth(t,fs,bold){let w=0;for(const ch of String(t)){if(ch===' ')w+=.278;else if(ch>='0'&&ch<='9')w+=.556;else if(ch===ch.toUpperCase()&&ch!==ch.toLowerCase())w+=bold?.68:.64;else if('.,:;()/-'.includes(ch))w+=.32;else w+=.5}return w*fs}
 function pdfWrap(t,maxW,fs,bold){let words=String(t).split(/\s+/).filter(Boolean),lines=[],line='';for(let word of words){while(pdfTextWidth(word,fs,bold)>maxW&&word.length>1){let cut=word.length;while(cut>1&&pdfTextWidth(word.slice(0,cut),fs,bold)>maxW)cut--;if(line){lines.push(line);line=''}lines.push(word.slice(0,cut));word=word.slice(cut)}let test=line?line+' '+word:word;if(pdfTextWidth(test,fs,bold)<=maxW||!line)line=test;else{lines.push(line);line=word}}if(line||!lines.length)lines.push(line);return lines}
 function pdfEsc(t){return String(t).replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)')}
-function pdfSheetContent(pages,sheetIdx,total,isOrder){
+function pdfPageContent(pg,pi,totalPages,total,isOrder){
  const PW=841.89,PH=595.28,A5=PW/2,MM=2.83465;
  let out=[];
  const rect=(x,y,w,h,c)=>{out.push(`${c} rg ${x.toFixed(1)} ${(PH-y-h).toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f`)};
  const line=(x1,y1,x2,y2,c,dash)=>{out.push(`${c} RG ${dash?'[3 3] 0 d':'[] 0 d'} .6 w ${x1.toFixed(1)} ${(PH-y1).toFixed(1)} m ${x2.toFixed(1)} ${(PH-y2).toFixed(1)} l S [] 0 d`)};
  const text=(x,y,t,fs,c,bold,align)=>{let w=pdfTextWidth(t,fs,bold);let tx=align==='r'?x-w:x;out.push(`BT /${bold?'F2':'F1'} ${fs} Tf ${c} rg ${tx.toFixed(1)} ${(PH-y).toFixed(1)} Td (${pdfEsc(t)}) Tj ET`)};
- rect(0,0,PW,PH,'1 1 1');
- line(A5,0,A5,PH,'.6 .6 .6',true);
- for(let side=0;side<2;side++){
-  let pi=sheetIdx*2+side,pg=pages[pi];if(!pg)continue;
-  let x0=side*A5;
-  // Cabeçalho
-  rect(x0,0,A5,36,'.027 .369 .263');
-  text(x0+10,16,(isOrder?'PEDIDO DE COMPRA':'CONTAGEM DE ESTOQUE')+' - HORTIFRÚTI',11.25,'1 1 1',true);
-  text(x0+10,29,`Emissão: ${new Date().toLocaleString('pt-BR')} | Total de Itens: ${total} | Página ${pi+1}/${pages.length}`,6.75,'.78 .90 .84',false);
-  // Colunas: código 15%, estoque 17%, mercadoria resto, pedido 11%, un 9%
-  let cols=isOrder?[.15,.17,.48,.11,.09]:[.15,.17,.59,.09];
-  let xs=[x0];cols.forEach(c=>xs.push(xs[xs.length-1]+c*A5));
-  let heads=isOrder?['CÓD.','QTD ESTQ','MERCADORIA','PEDIDO','UN']:['CÓD.','QTD ESTQ','MERCADORIA','UN'];
-  let y=36;
-  rect(x0,y,A5,15,'.94 .96 .98');
-  heads.forEach((h,i)=>{let right=isOrder&&i===3;text(right?xs[i+1]-4.5:xs[i]+4.5,y+10.5,h,7.5,'.28 .33 .41',false,right?'r':'l')});
-  y+=15;
-  const nameChars=isOrder?42:52;
-  pg.forEach((r,ri)=>{
-   let nl=Math.ceil(r.name.length/nameChars),sl=Math.ceil(String(r.stockText).length/16),cl=Math.ceil(String(r.code).length/14);
-   let lines=Math.max(1,nl,sl,cl),rh=(5.05+3.2*(lines-1))*MM;
-   if(ri%2)rect(x0,y,A5,rh,'.97 .98 .98');
-   line(x0,y+rh,x0+A5,y+rh,'.90 .93 .95',false);
-   let base=y+10.5;
-   // Código: fonte menor e sem quebra, para o código de barras caber numa linha
-   let codeFs=6.4;while(codeFs>4.8&&pdfTextWidth(r.code,codeFs,false)>cols[0]*A5-9)codeFs-=.4;
-   text(xs[0]+4.5,base,r.code,codeFs,'.15 .19 .26',false);
-   pdfWrap(r.stockText,cols[1]*A5-9,7.5,false).forEach((ln,li)=>text(xs[1]+4.5,base+li*9.07,ln,7.5,'.40 .49 .57',false));
-   pdfWrap(r.name,cols[2]*A5-9,7.5,false).forEach((ln,li)=>text(xs[2]+4.5,base+li*9.07,ln,7.5,'.15 .19 .26',false));
-   if(isOrder){text(xs[4]-4.5,base,fmt(r.quantity),7.5,'0 .51 .37',true,'r');text(xs[4]+4.5,base,r.unit,7.5,'.15 .19 .26',false)}
-   else text(xs[3]+4.5,base,r.unit,7.5,'.15 .19 .26',false);
-   y+=rh;
-  });
-  text(x0+10,PH-8,'Gerado automaticamente por Gestor Hortifrúti FLV',6,'.58 .64 .62',false);
- }
+ let x0=0;
+ rect(x0,0,A5,36,'.027 .369 .263');
+ text(x0+10,16,(isOrder?'PEDIDO DE COMPRA':'CONTAGEM DE ESTOQUE')+' - HORTIFRÚTI',11.25,'1 1 1',true);
+ text(x0+10,29,`Emissão: ${new Date().toLocaleString('pt-BR')} | Total de Itens: ${total} | Página ${pi+1}/${totalPages}`,6.75,'.78 .90 .84',false);
+ let cols=isOrder?[.15,.17,.48,.11,.09]:[.15,.17,.59,.09];
+ let xs=[x0];cols.forEach(c=>xs.push(xs[xs.length-1]+c*A5));
+ let heads=isOrder?['CÓD.','QTD ESTQ','MERCADORIA','PEDIDO','UN']:['CÓD.','QTD ESTQ','MERCADORIA','UN'];
+ let y=36;
+ rect(x0,y,A5,15,'.94 .96 .98');
+ heads.forEach((h,i)=>{let right=isOrder&&i===3;text(right?xs[i+1]-4.5:xs[i]+4.5,y+10.5,h,7.5,'.28 .33 .41',false,right?'r':'l')});
+ y+=15;
+ const nameChars=isOrder?42:52;
+ pg.forEach((r,ri)=>{
+  let nl=Math.ceil(r.name.length/nameChars),sl=Math.ceil(String(r.stockText).length/16),cl=Math.ceil(String(r.code).length/14);
+  let lines=Math.max(1,nl,sl,cl),rh=(5.05+3.2*(lines-1))*MM;
+  if(ri%2)rect(x0,y,A5,rh,'.97 .98 .98');
+  line(x0,y+rh,x0+A5,y+rh,'.90 .93 .95',false);
+  let base=y+10.5;
+  let codeFs=6.4;while(codeFs>4.8&&pdfTextWidth(r.code,codeFs,false)>cols[0]*A5-9)codeFs-=.4;
+  text(xs[0]+4.5,base,r.code,codeFs,'.15 .19 .26',false);
+  pdfWrap(r.stockText,cols[1]*A5-9,7.5,false).forEach((ln,li)=>text(xs[1]+4.5,base+li*9.07,ln,7.5,'.40 .49 .57',false));
+  pdfWrap(r.name,cols[2]*A5-9,7.5,false).forEach((ln,li)=>text(xs[2]+4.5,base+li*9.07,ln,7.5,'.15 .19 .26',false));
+  if(isOrder){text(xs[4]-4.5,base,fmt(r.quantity),7.5,'0 .51 .37',true,'r');text(xs[4]+4.5,base,r.unit,7.5,'.15 .19 .26',false)}
+  else text(xs[3]+4.5,base,r.unit,7.5,'.15 .19 .26',false);
+  y+=rh;
+ });
+ text(x0+10,PH-8,'Gerado automaticamente por Gestor Hortifrúti FLV',6,'.58 .64 .62',false);
  return out.join('\n');
 }
-function buildMirrorPDF(kind,hid){
+function buildMirrorPDF(kind,hid,format='2a5'){
  let pages=printPages(kind,hid),total=pages.reduce((s,p)=>s+p.length,0),isOrder=kind==='order';
- let sheets=Math.ceil(pages.length/2),objs=[];
+ // pagina-base A5 em pe: 420.94 x 595.28 pt. Cada formato posiciona/escala.
+ const layouts={
+  'a5':{w:420.94,h:595.28,per:1,slots:[[0,0,1]]},
+  'a4':{w:595.28,h:841.89,per:1,slots:[[0,0,1.41421]]},
+  '2a5':{w:841.89,h:595.28,per:2,slots:[[0,0,1],[420.94,0,1]],cuts:[[420.94,0,420.94,595.28]]},
+  '4a6':{w:595.28,h:841.89,per:4,slots:[[0,420.94,.70711],[297.64,420.94,.70711],[0,0,.70711],[297.64,0,.70711]],cuts:[[297.64,0,297.64,841.89],[0,420.94,595.28,420.94]]}
+ };
+ let L=layouts[format]||layouts['2a5'];
+ let sheets=Math.ceil(pages.length/L.per),objs=[];
  const encLen=str=>{let n=0;for(const ch of str)n++;return n};
  objs[1]='<< /Type /Catalog /Pages 2 0 R >>';
  let kids=[];for(let i=0;i<sheets;i++)kids.push((5+i*2)+' 0 R');
@@ -1602,11 +1602,17 @@ function buildMirrorPDF(kind,hid){
  objs[3]='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
  objs[4]='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
  for(let i=0;i<sheets;i++){
-  let content=pdfSheetContent(pages,i,total,isOrder);
-  objs[5+i*2]=`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6+i*2} 0 R >>`;
+  let parts=[`1 1 1 rg 0 0 ${L.w} ${L.h} re f`];
+  for(let slot=0;slot<L.per;slot++){
+   let pi=i*L.per+slot;if(!pages[pi])continue;
+   let [tx,ty,sc]=L.slots[slot];
+   parts.push(`q ${sc} 0 0 ${sc} ${tx} ${ty} cm\n${pdfPageContent(pages[pi],pi,pages.length,total,isOrder)}\nQ`);
+  }
+  (L.cuts||[]).forEach(c=>parts.push(`.6 .6 .6 RG [3 3] 0 d .6 w ${c[0]} ${c[1]} m ${c[2]} ${c[3]} l S [] 0 d`));
+  let content=parts.join('\n');
+  objs[5+i*2]=`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${L.w} ${L.h}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6+i*2} 0 R >>`;
   objs[6+i*2]=`<< /Length ${encLen(content)} >>\nstream\n${content}\nendstream`;
  }
- // Monta em bytes Latin-1/WinAnsi (acentos do português cabem num byte)
  const enc=str=>{let b=[];for(const ch of str){let c=ch.codePointAt(0);if(c===8212)b.push(151);else if(c===8211)b.push(150);else if(c===8226)b.push(149);else b.push(c<256?c:63)}return b};
  let bytes=[],offsets=[];
  const push=str=>{bytes.push(...enc(str))};
@@ -1619,11 +1625,21 @@ function buildMirrorPDF(kind,hid){
  return new Blob([new Uint8Array(bytes)],{type:'application/pdf'});
 }
 function printMirror(kind,hid=null){
+ let hidArg=hid?`'${hid}'`:'null';
+ showModal('Formato do PDF',`<div class="notice tiny" style="line-height:1.6">Como você quer salvar/imprimir o espelho?</div>
+ <div class="actions" style="margin-top:12px">
+ <button class="primary btnlabel" onclick="saveMirrorPDF('${kind}',${hidArg},'2a5')">${ico('print','sm')}<span>2 páginas A5 numa folha A4 deitada</span></button>
+ <button class="outline btnlabel" onclick="saveMirrorPDF('${kind}',${hidArg},'a4')">${ico('print','sm')}<span>1 página A4 inteira</span></button>
+ <button class="outline btnlabel" onclick="saveMirrorPDF('${kind}',${hidArg},'a5')">${ico('print','sm')}<span>1 página A5</span></button>
+ <button class="outline btnlabel" onclick="saveMirrorPDF('${kind}',${hidArg},'4a6')">${ico('print','sm')}<span>4 páginas numa folha A4</span></button>
+ </div>`,'wide');
+}
+function saveMirrorPDF(kind,hid=null,format='2a5'){
  try{
-  let blob=buildMirrorPDF(kind,hid);
+  let blob=buildMirrorPDF(kind,hid,format);
   let file=new File([blob],`FLV_${kind==='stock'?'CONTAGEM':'PEDIDO'}_${today()}.pdf`,{type:'application/pdf'});
   saveFiles([file]);
-  toast('PDF gerado: folha deitada, colunas até o fim. Abra o arquivo para imprimir.');
+  closeModal();toast('PDF gerado no formato escolhido. Abra o arquivo para imprimir.');
  }catch(e){console.error('PDF',e);printMirrorHTML(kind,hid)}
 }
 // Gera uma ou mais imagens (páginas) para evitar estourar o limite de altura do canvas em listas grandes.
